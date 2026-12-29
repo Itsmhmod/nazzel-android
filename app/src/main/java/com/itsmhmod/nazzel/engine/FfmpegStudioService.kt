@@ -706,6 +706,7 @@ class FfmpegStudioService(
             val code = proc.waitFor()
             if (code != 0) {
                 val tail = lastLines.takeLast(6).joinToString("\n")
+                DiagnosticLogger.logError("STUDIO/FFMPEG", "exit=$code args=${args.take(12).joinToString(" ")} :: ${tail.take(280)}")
                 throw IllegalStateException(tail.ifBlank { "Processing exited with code $code" })
             }
         } finally {

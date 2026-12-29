@@ -360,6 +360,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                com.itsmhmod.nazzel.engine.DiagnosticLogger.logError("ANALYZE", "url=${url.take(80)}", e)
                 _homeState.update {
                     it.copy(
                         analyzing = false,
@@ -529,7 +530,16 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearTempCache() {
         val freed = StorageHelper.clearTempCache(app)
-        showToast("Freed ${StorageHelper.formatBytes(freed)}")
+        showToast(if (isArLang()) "تم تحرير ${StorageHelper.formatBytes(freed)}" else "Freed ${StorageHelper.formatBytes(freed)}")
+    }
+
+    fun getDiagnosticErrorCount(): Int = com.itsmhmod.nazzel.engine.DiagnosticLogger.getErrorCount()
+
+    fun buildDiagnosticReport(): String = com.itsmhmod.nazzel.engine.DiagnosticLogger.buildFullReport(app, app.engineManager)
+
+    fun clearDiagnosticLogs() {
+        com.itsmhmod.nazzel.engine.DiagnosticLogger.clear()
+        showToast(if (isArLang()) "تم مسح سجل الأخطاء ✓" else "Diagnostic log cleared ✓")
     }
 
     // Queue & History actions
@@ -733,6 +743,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                com.itsmhmod.nazzel.engine.DiagnosticLogger.logError("STUDIO/CONVERTER", "op=${st.converterOperation.id} file=${st.converterFileName}", e)
                 _studioState.update { it.copy(busy = false, busyToolId = null, progress = -1f, error = e.message?.take(260) ?: "Processing failed") }
             } finally {
                 com.itsmhmod.nazzel.service.DownloadForegroundService.stopStudio(app, hasActiveDownloads())

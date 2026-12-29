@@ -326,6 +326,11 @@ class DownloadQueueCoordinator(
         } catch (e: Exception) {
             val currentState = _tasks.value.firstOrNull { it.id == task.id }
             if (currentState?.status != DownloadStatus.CANCELED) {
+                com.itsmhmod.nazzel.engine.DiagnosticLogger.logError(
+                    "DOWNLOAD",
+                    "preset=${task.config.qualityPreset.shortTag} url=${task.config.url.take(80)}",
+                    e
+                )
                 updateTask(task.id) {
                     it.copy(
                         status = DownloadStatus.FAILED,
