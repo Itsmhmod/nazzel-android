@@ -1,6 +1,7 @@
 package com.itsmhmod.nazzel.service
 
 import android.content.Context
+import com.itsmhmod.nazzel.data.AppLanguage
 import com.itsmhmod.nazzel.data.AppSettings
 import com.itsmhmod.nazzel.data.DownloadRequestConfig
 import com.itsmhmod.nazzel.data.DownloadStatus
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class DownloadQueueCoordinator(
     private val appContext: Context,
@@ -37,9 +39,24 @@ class DownloadQueueCoordinator(
     private val _history = MutableStateFlow(settingsRepo.loadHistory())
     val history: StateFlow<List<HistoryItem>> = _history.asStateFlow()
 
-    private var queueJob: Job? = null
-    @Volatile
-    private var activeTaskId: String? = null
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val dispatchLock = Any()
+
+    companion object {
+        /**
+         * Resolves a human-readable title when a download was started via Quick Download / Quick Share / Batch
+         * (where configTitle was temporarily just a URL or domain).
+         */
+        fun resolveFinalTitle(configTitle: String, savedFileName: String): String {
+            val cleanCfg = configTitle.trim()
+            val looksLikeUrl = cleanCfg.isBlank() ||
+                cleanCfg.startsWith("http://", ignoreCase = true) ||
+                cleanCfg.startsWith("https://", ignoreCase = true) ||
+                (!cleanCfg.contains(' ') && cleanCfg.contains('.') && cleanCfg.contains('/'))
+            val fromFile = savedFileName.substringBeforeLast('.').trim()
+            return if (looksLikeUrl && fromFile.isNotBlank()) fromFile else cleanCfg.ifBlank { fromFile }
+        }
+    }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         _settings.update { current ->
@@ -59,33 +76,37 @@ class DownloadQueueCoordinator(
             )
         }
         _tasks.update { it + newTasks }
-        ensureQueueProcessing()
+        dispatchQueuedTasks()
     }
 
     fun cancelTask(taskId: String) {
+        val isAr = _settings.value.language == AppLanguage.ARABIC
         _tasks.update { list ->
             list.map { t ->
                 if (t.id == taskId && (t.status == DownloadStatus.QUEUED || t.status == DownloadStatus.DOWNLOADING || t.status == DownloadStatus.POST_PROCESSING)) {
-                    t.copy(status = DownloadStatus.CANCELED, statusLine = "Canceled")
+                    t.copy(status = DownloadStatus.CANCELED, statusLine = if (isAr) "تم الإلغاء" else "Canceled")
                 } else t
             }
         }
-        if (activeTaskId == taskId) {
+        if (activeJobs.containsKey(taskId)) {
             ytDlpService.cancel(taskId)
+            activeJobs[taskId]?.cancel()
         }
     }
 
     fun cancelAllActive() {
-        val currentActive = activeTaskId
+        val isAr = _settings.value.language == AppLanguage.ARABIC
+        val runningIds = activeJobs.keys.toList()
         _tasks.update { list ->
             list.map { t ->
                 if (t.status == DownloadStatus.QUEUED || t.status == DownloadStatus.DOWNLOADING || t.status == DownloadStatus.POST_PROCESSING) {
-                    t.copy(status = DownloadStatus.CANCELED, statusLine = "Canceled")
+                    t.copy(status = DownloadStatus.CANCELED, statusLine = if (isAr) "تم الإلغاء" else "Canceled")
                 } else t
             }
         }
-        if (currentActive != null) {
-            ytDlpService.cancel(currentActive)
+        runningIds.forEach { id ->
+            ytDlpService.cancel(id)
+            activeJobs[id]?.cancel()
         }
     }
 
@@ -105,7 +126,7 @@ class DownloadQueueCoordinator(
                 } else t
             }
         }
-        ensureQueueProcessing()
+        dispatchQueuedTasks()
     }
 
     fun clearCompletedTasks() {
@@ -163,35 +184,60 @@ class DownloadQueueCoordinator(
         settingsRepo.saveHistory(emptyList())
     }
 
-    private fun ensureQueueProcessing() {
-        if (queueJob?.isActive == true) return
-        val first = _tasks.value.firstOrNull { it.status == DownloadStatus.QUEUED } ?: return
-        DownloadForegroundService.start(appContext, first.config.title, "Starting download...")
-        queueJob = scope.launch {
-            try {
-                while (true) {
-                    val nextTask = _tasks.value.firstOrNull { it.status == DownloadStatus.QUEUED }
-                        ?: break
-                    processSingleTask(nextTask)
+    private fun dispatchQueuedTasks() {
+        synchronized(dispatchLock) {
+            val maxParallel = _settings.value.maxConcurrentDownloads.coerceIn(1, 2)
+            val isAr = _settings.value.language == AppLanguage.ARABIC
+            while (activeJobs.size < maxParallel) {
+                val nextTask = _tasks.value.firstOrNull {
+                    it.status == DownloadStatus.QUEUED && !activeJobs.containsKey(it.id)
+                } ?: break
+
+                if (activeJobs.isEmpty()) {
+                    DownloadForegroundService.start(
+                        appContext,
+                        nextTask.config.title,
+                        if (isAr) "جاري بدء التحميل..." else "Starting download..."
+                    )
                 }
-            } finally {
-                activeTaskId = null
-                DownloadForegroundService.stop(appContext)
+
+                // Mark as DOWNLOADING synchronously under dispatchLock so no other slot picks it up
+                updateTask(nextTask.id) {
+                    it.copy(
+                        status = DownloadStatus.DOWNLOADING,
+                        progress = 0f,
+                        statusLine = if (isAr) "جاري الاتصال..." else "Connecting..."
+                    )
+                }
+
+                val job = scope.launch {
+                    try {
+                        processSingleTask(nextTask)
+                    } finally {
+                        activeJobs.remove(nextTask.id)
+                        dispatchQueuedTasks()
+                        synchronized(dispatchLock) {
+                            val anyRemaining = activeJobs.isNotEmpty() ||
+                                _tasks.value.any { it.status == DownloadStatus.QUEUED }
+                            if (!anyRemaining) {
+                                DownloadForegroundService.stopDownloads(appContext)
+                            }
+                        }
+                    }
+                }
+                activeJobs[nextTask.id] = job
             }
         }
     }
 
     private suspend fun processSingleTask(task: DownloadTask) {
-        activeTaskId = task.id
+        val isAr = _settings.value.language == AppLanguage.ARABIC
         var lastNotifTime = 0L
 
-        updateTask(task.id) {
-            it.copy(status = DownloadStatus.DOWNLOADING, progress = 0f, statusLine = "Connecting...")
-        }
         DownloadForegroundService.updateProgress(
             appContext,
             task.config.title,
-            "Connecting...",
+            if (isAr) "جاري الاتصال..." else "Connecting...",
             -1
         )
 
@@ -218,15 +264,21 @@ class DownloadQueueCoordinator(
                     lastNotifTime = now
                     val pctInt = if (parsed.percent >= 0f) parsed.percent.toInt().coerceIn(0, 100) else -1
                     val sub = when {
-                        parsed.isPostProcessing -> "FFmpeg processing..."
+                        parsed.isPostProcessing -> if (isAr) "جاري التجهيز والدمج..." else "Finalizing media..."
                         pctInt >= 0 -> listOfNotNull(
                             "$pctInt%",
                             parsed.speedText.takeIf { it.isNotBlank() },
                             parsed.etaText.takeIf { it.isNotBlank() }?.let { "ETA $it" }
                         ).joinToString(" · ")
-                        else -> "Downloading..."
+                        else -> if (isAr) "جاري التحميل..." else "Downloading..."
                     }
-                    DownloadForegroundService.updateProgress(appContext, task.config.title, sub, pctInt)
+                    val activeCount = activeJobs.size
+                    val notifTitle = if (activeCount > 1) {
+                        "${task.config.title} (+${activeCount - 1})"
+                    } else {
+                        task.config.title
+                    }
+                    DownloadForegroundService.updateProgress(appContext, notifTitle, sub, pctInt)
                 }
             }
 
@@ -234,8 +286,11 @@ class DownloadQueueCoordinator(
             if (currentState?.status == DownloadStatus.CANCELED) return
 
             val primary = savedFiles.first()
+            val resolvedTitle = resolveFinalTitle(task.config.title, primary.fileName)
+
             updateTask(task.id) {
                 it.copy(
+                    config = it.config.copy(title = resolvedTitle),
                     status = DownloadStatus.COMPLETED,
                     progress = 100f,
                     speedText = "",
@@ -249,8 +304,9 @@ class DownloadQueueCoordinator(
 
             val formatTag = task.config.specificFormatId ?: task.config.qualityPreset.shortTag
             savedFiles.forEach { saved ->
+                val itemTitle = if (savedFiles.size == 1) resolvedTitle else saved.fileName.substringBeforeLast('.')
                 recordSavedFileToHistory(
-                    title = if (savedFiles.size == 1) task.config.title else saved.fileName,
+                    title = itemTitle,
                     sourceUrl = task.config.url,
                     thumbnail = task.config.thumbnail,
                     formatLabel = formatTag,
@@ -261,11 +317,11 @@ class DownloadQueueCoordinator(
 
             DownloadForegroundService.notifyCompleted(
                 appContext,
-                task.config.title,
+                resolvedTitle,
                 primary.displayPath
             )
         } catch (ce: CancellationException) {
-            updateTask(task.id) { it.copy(status = DownloadStatus.CANCELED, statusLine = "Canceled") }
+            updateTask(task.id) { it.copy(status = DownloadStatus.CANCELED, statusLine = if (isAr) "تم الإلغاء" else "Canceled") }
             throw ce
         } catch (e: Exception) {
             val currentState = _tasks.value.firstOrNull { it.id == task.id }
@@ -274,12 +330,10 @@ class DownloadQueueCoordinator(
                     it.copy(
                         status = DownloadStatus.FAILED,
                         errorMessage = YtDlpService.extractCleanError(e.message),
-                        statusLine = "Failed"
+                        statusLine = if (isAr) "فشل" else "Failed"
                     )
                 }
             }
-        } finally {
-            activeTaskId = null
         }
     }
 

@@ -508,13 +508,25 @@ fun HomeScreen(
                             }
                             if (item.uriString != null) {
                                 IconButton(
-                                    onClick = { StorageHelper.openMediaUri(context, item.uriString, item.mimeType) },
+                                    onClick = {
+                                        if (!StorageHelper.openMediaUri(context, item.uriString, item.mimeType)) {
+                                            viewModel.showToast(
+                                                if (isAr) "الملف لم يعد موجودًا على جهازك" else "File is no longer on your device"
+                                            )
+                                        }
+                                    },
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = strings.openFile, tint = colors.accent, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
-                                    onClick = { StorageHelper.shareMediaUri(context, item.uriString, item.mimeType, item.title) },
+                                    onClick = {
+                                        if (!StorageHelper.shareMediaUri(context, item.uriString, item.mimeType, item.title)) {
+                                            viewModel.showToast(
+                                                if (isAr) "الملف لم يعد موجودًا على جهازك" else "File is no longer on your device"
+                                            )
+                                        }
+                                    },
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(Icons.Rounded.Share, contentDescription = strings.shareFile, tint = colors.text2, modifier = Modifier.size(18.dp))
@@ -525,31 +537,48 @@ fun HomeScreen(
                 }
             }
             else -> {
-                // Clean, quiet Share Sheet tip
+                // Clean, quiet 1-time Quick Share onboarding card
                 item(key = "share_tip") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.border)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    val settings by viewModel.settings.collectAsState()
+                    AnimatedVisibility(visible = !settings.hasSeenQuickShareTip) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.28f))
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accentSoft),
-                                contentAlignment = Alignment.Center
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(strings.shareTipTitle, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(strings.shareTipBody, color = colors.muted, fontSize = 12.sp, lineHeight = 19.sp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accentSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(strings.shareTipTitle, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                        Text(strings.shareTipBody, color = colors.muted, fontSize = 12.sp, lineHeight = 19.sp)
+                                    }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { viewModel.dismissQuickShareTip() }) {
+                                        Text(
+                                            if (isAr) "فهمت" else "Got it",
+                                            color = colors.accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

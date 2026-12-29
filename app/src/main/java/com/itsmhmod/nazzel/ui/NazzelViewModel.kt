@@ -100,6 +100,7 @@ data class StudioUiState(
 class NazzelViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as NazzelApp
     private var analyzeJob: Job? = null
+    private var studioJob: Job? = null
 
     val engineState: StateFlow<EngineState> = app.engineManager.state
     val settings: StateFlow<AppSettings> = app.queueCoordinator.settings
@@ -560,6 +561,12 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     fun setDataSaverOnCellular(v: Boolean) {
         app.queueCoordinator.updateSettings { it.copy(dataSaverOnCellular = v) }
     }
+    fun setMaxConcurrentDownloads(count: Int) {
+        app.queueCoordinator.updateSettings { it.copy(maxConcurrentDownloads = count.coerceIn(1, 2)) }
+    }
+    fun dismissQuickShareTip() {
+        app.queueCoordinator.updateSettings { it.copy(hasSeenQuickShareTip = true) }
+    }
     fun setUseNightlyChannel(v: Boolean) {
         app.queueCoordinator.updateSettings { it.copy(useNightlyChannel = v) }
     }
@@ -623,11 +630,22 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                 it.status == com.itsmhmod.nazzel.data.DownloadStatus.POST_PROCESSING
         }
 
+    fun cancelStudioOperation() {
+        studioJob?.cancel()
+        studioJob = null
+        app.ffmpegStudioService.cancelActiveProcess()
+        com.itsmhmod.nazzel.service.DownloadForegroundService.stopStudio(app, hasActiveDownloads())
+        val msg = if (settings.value.language == AppLanguage.ARABIC) "تم إلغاء المعالجة" else "Processing canceled"
+        _studioState.update { it.copy(busy = false, progress = -1f, statusText = "", error = null) }
+        showToast(msg)
+    }
+
     fun runFfmpegConverter() {
         val st = _studioState.value
         val uri = st.converterUri ?: return
         val opTitle = if (settings.value.language == AppLanguage.ARABIC) st.converterOperation.titleAr else st.converterOperation.titleEn
-        viewModelScope.launch {
+        studioJob?.cancel()
+        studioJob = viewModelScope.launch {
             _studioState.update { it.copy(busy = true, progress = -1f, error = null, lastSavedFile = null, lastOriginalBytes = 0L, statusText = "Processing...") }
             com.itsmhmod.nazzel.service.DownloadForegroundService.startStudio(app, opTitle, st.converterFileName)
             var lastNotifMs = 0L
@@ -665,6 +683,8 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                         statusText = res.savedFile.displayPath
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _studioState.update { it.copy(busy = false, progress = -1f, error = e.message?.take(260) ?: "Processing failed") }
             } finally {
@@ -683,7 +703,8 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         val uris = _studioState.value.mergeUris
         if (uris.size < 2) return
         val title = if (settings.value.language == AppLanguage.ARABIC) "دمج الفيديوهات" else "Merging Videos"
-        viewModelScope.launch {
+        studioJob?.cancel()
+        studioJob = viewModelScope.launch {
             _studioState.update { it.copy(busy = true, error = null, lastSavedFile = null, statusText = "Merging...") }
             com.itsmhmod.nazzel.service.DownloadForegroundService.startStudio(app, title, "${uris.size} files")
             try {
@@ -700,6 +721,8 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 com.itsmhmod.nazzel.service.DownloadForegroundService.notifyCompleted(app, saved.fileName, saved.displayPath)
                 _studioState.update { it.copy(busy = false, lastSavedFile = saved, statusText = saved.displayPath) }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _studioState.update { it.copy(busy = false, error = e.message?.take(260) ?: "Merge failed") }
             } finally {

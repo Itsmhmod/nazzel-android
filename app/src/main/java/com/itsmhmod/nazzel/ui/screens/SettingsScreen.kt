@@ -123,8 +123,19 @@ fun SettingsScreen(
         // 2. Default Download Options
         item {
             val ctx = androidx.compose.ui.platform.LocalContext.current
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             val pm = remember(ctx) { ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager }
             var ignoringBattery by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
+
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        ignoringBattery = pm.isIgnoringBatteryOptimizations(ctx.packageName)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
 
             SectionLabel(if (isAr) "خيارات التحميل الافتراضية" else "DEFAULT DOWNLOAD OPTIONS")
             Spacer(Modifier.height(6.dp))
@@ -141,6 +152,23 @@ fun SettingsScreen(
                     checked = settings.dataSaverOnCellular,
                     onCheckedChange = viewModel::setDataSaverOnCellular
                 )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    Text(
+                        if (isAr) "عدد التحميلات في نفس الوقت" else "Simultaneous Downloads",
+                        color = colors.text2,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    AppleSegmentedControl(
+                        options = listOf(
+                            if (isAr) "1 (هادئ)" else "1 (Sequential)",
+                            if (isAr) "2 مع بعض (أسرع)" else "2 Parallel (Faster)"
+                        ),
+                        selectedIndex = if (settings.maxConcurrentDownloads >= 2) 1 else 0,
+                        onSelect = { idx -> viewModel.setMaxConcurrentDownloads(if (idx == 1) 2 else 1) }
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -183,7 +211,6 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                ignoringBattery = pm.isIgnoringBatteryOptimizations(ctx.packageName)
                             },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)

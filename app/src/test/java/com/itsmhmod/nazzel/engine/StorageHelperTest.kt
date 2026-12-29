@@ -159,4 +159,19 @@ class StorageHelperTest {
         )
         assertEquals("مساحة التخزين غير كافية", storageErr.title)
     }
+
+    @Test
+    fun resolveFinalTitleReplacesRawUrlsWithRealFileName() {
+        val fromUrl = com.itsmhmod.nazzel.service.DownloadQueueCoordinator.resolveFinalTitle(
+            "vt.tiktok.com/ZStMFsgps/",
+            "تلاوة رائعة.mp4"
+        )
+        assertEquals("تلاوة رائعة", fromUrl)
+
+        val keepCustom = com.itsmhmod.nazzel.service.DownloadQueueCoordinator.resolveFinalTitle(
+            "My Custom Video Title",
+            "nazzel_00001.mp4"
+        )
+        assertEquals("My Custom Video Title", keepCustom)
+    }
 }

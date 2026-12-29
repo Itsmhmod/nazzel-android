@@ -149,8 +149,12 @@ class DownloadForegroundService : Service() {
                 .build()
         }
 
+        @Volatile
+        private var downloadsActive: Boolean = false
+
         fun start(context: Context, title: String, subtitle: String) {
             runCatching {
+                downloadsActive = true
                 ensureChannels(context)
                 val intent = Intent(context, DownloadForegroundService::class.java).apply {
                     action = ACTION_START
@@ -168,6 +172,7 @@ class DownloadForegroundService : Service() {
 
         fun updateProgress(context: Context, title: String, subtitle: String, progress: Int) {
             runCatching {
+                downloadsActive = true
                 if (!isRunning) {
                     start(context, title, subtitle)
                     return
@@ -177,8 +182,22 @@ class DownloadForegroundService : Service() {
             }
         }
 
+        fun stopDownloads(context: Context) {
+            runCatching {
+                downloadsActive = false
+                if (!studioActive) {
+                    context.stopService(Intent(context, DownloadForegroundService::class.java))
+                } else {
+                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.cancel(NOTIFICATION_ID)
+                }
+            }
+        }
+
         fun stop(context: Context) {
             runCatching {
+                downloadsActive = false
+                studioActive = false
                 context.stopService(Intent(context, DownloadForegroundService::class.java))
             }
         }
@@ -225,7 +244,17 @@ class DownloadForegroundService : Service() {
                 studioActive = true
                 ensureChannels(context)
                 if (!isRunning) {
-                    start(context, title, subtitle)
+                    val intent = Intent(context, DownloadForegroundService::class.java).apply {
+                        action = ACTION_START
+                        putExtra(EXTRA_TITLE, title)
+                        putExtra(EXTRA_SUBTITLE, subtitle)
+                        putExtra(EXTRA_PROGRESS, -1)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        context.startForegroundService(intent)
+                    } else {
+                        context.startService(intent)
+                    }
                 } else {
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     nm.notify(STUDIO_NOTIFICATION_ID, buildStudioNotification(context, title, subtitle, -1))
@@ -238,7 +267,8 @@ class DownloadForegroundService : Service() {
                 if (!studioActive) return
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 if (isRunning) {
-                    nm.notify(STUDIO_NOTIFICATION_ID, buildStudioNotification(context, title, subtitle, progress))
+                    val targetId = if (downloadsActive) STUDIO_NOTIFICATION_ID else NOTIFICATION_ID
+                    nm.notify(targetId, buildStudioNotification(context, title, subtitle, progress))
                 }
             }
         }
@@ -248,8 +278,8 @@ class DownloadForegroundService : Service() {
                 studioActive = false
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(STUDIO_NOTIFICATION_ID)
-                if (!hasActiveDownloads) {
-                    stop(context)
+                if (!hasActiveDownloads && !downloadsActive) {
+                    context.stopService(Intent(context, DownloadForegroundService::class.java))
                 }
             }
         }

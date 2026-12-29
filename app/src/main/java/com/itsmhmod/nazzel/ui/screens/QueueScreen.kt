@@ -243,8 +243,24 @@ fun QueueScreen(
                         HistoryItemCard(
                             item = item,
                             strings = strings,
-                            onOpen = { item.uriString?.let { StorageHelper.openMediaUri(context, it, item.mimeType) } },
-                            onShare = { item.uriString?.let { StorageHelper.shareMediaUri(context, it, item.mimeType, item.title) } },
+                            onOpen = {
+                                val ok = item.uriString?.let { StorageHelper.openMediaUri(context, it, item.mimeType) } ?: false
+                                if (!ok) {
+                                    viewModel.showToast(
+                                        if (isAr) "الملف لم يعد موجودًا على جهازك — يمكنك إزالته من السجل"
+                                        else "File is no longer on your device — you can remove it from history"
+                                    )
+                                }
+                            },
+                            onShare = {
+                                val ok = item.uriString?.let { StorageHelper.shareMediaUri(context, it, item.mimeType, item.title) } ?: false
+                                if (!ok) {
+                                    viewModel.showToast(
+                                        if (isAr) "الملف لم يعد موجودًا على جهازك"
+                                        else "File is no longer on your device"
+                                    )
+                                }
+                            },
                             onDelete = { viewModel.removeHistoryItem(item.id) }
                         )
                     }

@@ -182,13 +182,16 @@ object StorageHelper {
     }
 
     /**
-     * Copies a user-picked content:// URI into an internal cache file so FFmpeg / FFprobe can read it.
+     * Copies a user-picked content:// URI into a pure-ASCII internal cache file so native tools never fail on Unicode paths.
      */
     fun copyUriToWorkFile(context: Context, uri: Uri, prefix: String = "studio_in"): File {
         val originalName = queryDisplayName(context, uri) ?: "${prefix}_${System.currentTimeMillis()}.mp4"
-        val safeName = sanitizeFileName(originalName)
+        val ext = originalName.substringAfterLast('.', "mp4")
+            .filter { it.isLetterOrDigit() }
+            .take(8)
+            .ifBlank { "mp4" }
         val workDir = File(context.cacheDir, "studio_work").apply { mkdirs() }
-        val outFile = File(workDir, "${System.currentTimeMillis()}_$safeName")
+        val outFile = File(workDir, "${prefix}_${System.currentTimeMillis()}.$ext")
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(outFile).use { output ->
                 input.copyTo(output, bufferSize = 64 * 1024)
@@ -208,19 +211,30 @@ object StorageHelper {
         }.getOrNull() ?: uri.lastPathSegment
     }
 
-    fun openMediaUri(context: Context, uriString: String, mimeType: String) {
-        runCatching {
+    fun uriExists(context: Context, uriString: String?): Boolean {
+        if (uriString.isNullOrBlank()) return false
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+        }.getOrDefault(false)
+    }
+
+    fun openMediaUri(context: Context, uriString: String, mimeType: String): Boolean {
+        if (!uriExists(context, uriString)) return false
+        return runCatching {
             val uri = Uri.parse(uriString)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mimeType)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+            true
+        }.getOrDefault(false)
     }
 
-    fun shareMediaUri(context: Context, uriString: String, mimeType: String, title: String) {
-        runCatching {
+    fun shareMediaUri(context: Context, uriString: String, mimeType: String, title: String): Boolean {
+        if (!uriExists(context, uriString)) return false
+        return runCatching {
             val uri = Uri.parse(uriString)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
@@ -229,7 +243,8 @@ object StorageHelper {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+            true
+        }.getOrDefault(false)
     }
 
     fun formatBytes(bytes: Long?): String {

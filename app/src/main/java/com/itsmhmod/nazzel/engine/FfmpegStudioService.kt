@@ -209,7 +209,8 @@ data class StudioRunResult(
             }
 
             val finalName = "${StorageHelper.sanitizeFileName(origName)}${suffix}_${System.currentTimeMillis() % 10000}$ext"
-            outFile = File(outDir, finalName)
+            // Write to a pure-ASCII temp file first so Arabic/Unicode paths never fail inside native encoders
+            outFile = File(outDir, "studio_tmp_${System.currentTimeMillis()}$ext")
 
             val args = mutableListOf("-y", "-i", inputFile.absolutePath)
             if (startTime.trim().isNotEmpty() && timeRegex.matches(startTime.trim())) {
@@ -223,7 +224,7 @@ data class StudioRunResult(
 
             runFfmpeg(args, totalDurationSec) { pct, st -> onProgress(pct, st) }
 
-            onProgress(0.98f, "Saving to Gallery...")
+            onProgress(0.98f, "Saving...")
             val saved = StorageHelper.saveToPublicDownloads(
                 context = appContext,
                 sourceFile = outFile,
@@ -245,7 +246,7 @@ data class StudioRunResult(
             throw IllegalArgumentException("Select at least 2 videos to merge")
         }
         if (!engineManager.initialize()) {
-            throw IllegalStateException("Engine failed to initialize")
+            throw IllegalStateException("Media service failed to initialize")
         }
 
         val copied = mutableListOf<File>()
@@ -266,7 +267,7 @@ data class StudioRunResult(
             }
             listFile.writeText(concatContent, Charsets.UTF_8)
 
-            onStatus("Merging losslessly (stream copy)...")
+            onStatus("Merging clips...")
             val losslessOk = runCatching {
                 runFfmpeg(
                     listOf("-y", "-f", "concat", "-safe", "0", "-i", listFile.absolutePath, "-c", "copy", "-movflags", "+faststart", outFile.absolutePath),
@@ -276,7 +277,7 @@ data class StudioRunResult(
             }.getOrDefault(false)
 
             if (!losslessOk || !outFile.exists() || outFile.length() == 0L) {
-                onStatus("Different codecs detected — normalizing & merging...")
+                onStatus("Normalizing & merging...")
                 runFfmpeg(
                     listOf(
                         "-y", "-f", "concat", "-safe", "0", "-i", listFile.absolutePath,
@@ -301,6 +302,16 @@ data class StudioRunResult(
         }
     }
 
+    @Volatile
+    private var activeProcess: Process? = null
+
+    fun cancelActiveProcess() {
+        runCatching {
+            activeProcess?.destroyForcibly()
+            activeProcess = null
+        }
+    }
+
     private fun parseFfmpegTimeSeconds(timeStr: String): Double? {
         val parts = timeStr.split(":")
         if (parts.size != 3) return null
@@ -319,31 +330,36 @@ data class StudioRunResult(
             redirectErrorStream(true)
         }
         val proc = pb.start()
+        activeProcess = proc
         val lastLines = ArrayDeque<String>(25)
-        BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-            var line = reader.readLine()
-            while (line != null) {
-                if (lastLines.size >= 25) lastLines.removeFirst()
-                lastLines.addLast(line)
-                if (line.contains("time=") || line.contains("frame=")) {
-                    val timePart = line.substringAfter("time=", "").substringBefore(" ")
-                    val speedPart = line.substringAfter("speed=", "").trim().substringBefore(" ")
-                    if (timePart.isNotBlank()) {
-                        val elapsed = parseFfmpegTimeSeconds(timePart)
-                        val pct = if (elapsed != null && totalDurationSec > 0.5) {
-                            (elapsed / totalDurationSec).toFloat().coerceIn(0.01f, 0.99f)
-                        } else -1f
-                        val label = "FFmpeg · $timePart ${if (speedPart.isNotBlank()) "($speedPart)" else ""}".trim()
-                        onProgress(pct, label)
+        try {
+            BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
+                var line = reader.readLine()
+                while (line != null) {
+                    if (lastLines.size >= 25) lastLines.removeFirst()
+                    lastLines.addLast(line)
+                    if (line.contains("time=") || line.contains("frame=")) {
+                        val timePart = line.substringAfter("time=", "").substringBefore(" ")
+                        val speedPart = line.substringAfter("speed=", "").trim().substringBefore(" ")
+                        if (timePart.isNotBlank()) {
+                            val elapsed = parseFfmpegTimeSeconds(timePart)
+                            val pct = if (elapsed != null && totalDurationSec > 0.5) {
+                                (elapsed / totalDurationSec).toFloat().coerceIn(0.01f, 0.99f)
+                            } else -1f
+                            val label = if (speedPart.isNotBlank()) "$timePart · $speedPart" else timePart
+                            onProgress(pct, label)
+                        }
                     }
+                    line = reader.readLine()
                 }
-                line = reader.readLine()
             }
-        }
-        val code = proc.waitFor()
-        if (code != 0) {
-            val tail = lastLines.takeLast(6).joinToString("\n")
-            throw IllegalStateException(tail.ifBlank { "FFmpeg exited with code $code" })
+            val code = proc.waitFor()
+            if (code != 0) {
+                val tail = lastLines.takeLast(6).joinToString("\n")
+                throw IllegalStateException(tail.ifBlank { "Processing exited with code $code" })
+            }
+        } finally {
+            if (activeProcess === proc) activeProcess = null
         }
     }
 }

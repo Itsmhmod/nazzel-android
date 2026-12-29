@@ -82,6 +82,7 @@ import com.itsmhmod.nazzel.engine.SavedPublicFile
 import com.itsmhmod.nazzel.engine.StorageHelper
 import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.StudioUiState
+import com.itsmhmod.nazzel.ui.components.LtrBox
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.StatusPill
 import com.itsmhmod.nazzel.ui.components.bounceClick
@@ -177,6 +178,10 @@ fun StudioScreen(
                 }
             }
         } else {
+            androidx.activity.compose.BackHandler(enabled = true) {
+                activeTool = null
+            }
+
             val toolTitle = when (currentTool) {
                 ActiveStudioTool.CONVERTER -> strings.toolConverter
                 ActiveStudioTool.MERGER -> strings.toolMerger
@@ -222,7 +227,9 @@ fun StudioScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(strings.processingOffline, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     if (studio.statusText.isNotBlank()) {
-                                        Text(studio.statusText, color = colors.muted, fontSize = 11.sp)
+                                        LtrBox {
+                                            Text(studio.statusText, color = colors.muted, fontSize = 11.sp)
+                                        }
                                     }
                                 }
                                 if (studio.progress in 0.01f..1f) {
@@ -232,6 +239,14 @@ fun StudioScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp
                                     )
+                                }
+                                OutlinedButton(
+                                    onClick = { viewModel.cancelStudioOperation() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.45f))
+                                ) {
+                                    Text(strings.cancel, color = colors.danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             if (studio.progress in 0.01f..1f) {

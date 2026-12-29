@@ -146,6 +146,8 @@ data class AppSettings(
     val language: AppLanguage = AppLanguage.ARABIC,
     val defaultQuality: QualityPreset = QualityPreset.Q1080,
     val preferH264Compat: Boolean = true,
+    val maxConcurrentDownloads: Int = 2,
+    val hasSeenQuickShareTip: Boolean = false,
     val sponsorBlock: Boolean = false,
     val embedSubtitles: Boolean = false,
     val splitChapters: Boolean = false,

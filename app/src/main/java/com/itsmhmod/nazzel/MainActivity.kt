@@ -161,6 +161,10 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
     val strings = stringsFor(settings.language)
     val isAr = settings.language == AppLanguage.ARABIC
 
+    androidx.activity.compose.BackHandler(enabled = selectedTab != 0) {
+        viewModel.selectTab(0)
+    }
+
     LaunchedEffect(toastMsg) {
         if (!toastMsg.isNullOrBlank()) {
             delay(2400L)
