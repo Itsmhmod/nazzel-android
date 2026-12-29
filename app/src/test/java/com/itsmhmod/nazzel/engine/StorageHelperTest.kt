@@ -90,7 +90,7 @@ class StorageHelperTest {
             com.itsmhmod.nazzel.data.AppLanguage.ARABIC
         )
         assertEquals("تيك توك يرفض الطلب مؤقتًا", tt.title)
-        assertEquals(ErrorActionType.UPDATE_ENGINE, tt.actionType)
+        assertEquals(ErrorActionType.RETRY, tt.actionType)
     }
 
     @Test

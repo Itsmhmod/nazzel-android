@@ -34,6 +34,43 @@ class YtDlpService(
     private val metadataCache = LinkedHashMap<String, Pair<Long, MediaInfo>>(16, 0.75f, true)
     private val cacheLock = Any()
 
+    @Volatile
+    private var lastAutoHealMs: Long = 0L
+
+    private fun shouldAutoHealError(msg: String?): Boolean {
+        val lower = msg.orEmpty().lowercase()
+        if (lower.isBlank()) return false
+        // Do NOT waste time updating for login walls, deleted videos, network drops, or invalid URLs
+        if (lower.contains("login") ||
+            lower.contains("private") ||
+            lower.contains("instagram:story") ||
+            lower.contains("unsupported url") ||
+            lower.contains("video unavailable") ||
+            lower.contains("http error 404") ||
+            lower.contains("timed out") ||
+            lower.contains("unable to download webpage") ||
+            lower.contains("name or service not known")
+        ) {
+            return false
+        }
+        return lower.contains("unable to extract") ||
+            lower.contains("webpage video data") ||
+            lower.contains("signature") ||
+            lower.contains("nsig") ||
+            lower.contains("http error 403") ||
+            lower.contains("extractor")
+    }
+
+    private suspend fun trySilentAutoHeal(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoHealMs < 15 * 60 * 1000L) return false
+        lastAutoHealMs = now
+        return runCatching {
+            engineManager.updateYtDlp(useNightly = true)
+            true
+        }.getOrDefault(false)
+    }
+
     companion object {
         private const val CACHE_TTL_MS = 10 * 60 * 1000L // 10 minutes
         private val SPEED_RE = Regex("""at\s+([0-9.]+[KMGTP]?i?B/s)""")
@@ -133,7 +170,7 @@ class YtDlpService(
             }
 
             if (!engineManager.initialize()) {
-                throw IllegalStateException("Media engine failed to initialize")
+                throw IllegalStateException("Media service failed to initialize")
             }
 
             val ytdlpCacheDir = File(appContext.cacheDir, "ytdlp_cache").apply { mkdirs() }
@@ -161,7 +198,21 @@ class YtDlpService(
                     try {
                         YoutubeDL.getInstance().execute(buildReq(tikTokFallback = true))
                     } catch (secondErr: Exception) {
-                        throw IllegalStateException(extractCleanError(secondErr.message ?: firstErr.message))
+                        if (shouldAutoHealError(secondErr.message) && trySilentAutoHeal()) {
+                            try {
+                                YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false))
+                            } catch (thirdErr: Exception) {
+                                throw IllegalStateException(extractCleanError(thirdErr.message ?: secondErr.message))
+                            }
+                        } else {
+                            throw IllegalStateException(extractCleanError(secondErr.message ?: firstErr.message))
+                        }
+                    }
+                } else if (shouldAutoHealError(firstErr.message) && trySilentAutoHeal()) {
+                    try {
+                        YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false))
+                    } catch (retryErr: Exception) {
+                        throw IllegalStateException(extractCleanError(retryErr.message ?: firstErr.message))
                     }
                 } else {
                     throw IllegalStateException(extractCleanError(firstErr.message))
@@ -384,105 +435,142 @@ class YtDlpService(
                 ?.let { "$it - " } ?: ""
 
             val ytdlpCacheDir = File(appContext.cacheDir, "ytdlp_cache").apply { mkdirs() }
-            val tempDir = File(workDir, "_tmp").apply { mkdirs() }
 
-            val req = YoutubeDLRequest(config.url.trim()).apply {
-                addOption("--no-playlist")
-                addOption("--no-mtime")
-                addOption("--no-warnings")
-                addOption("--newline")
-                addOption("--windows-filenames")
-                addOption("--trim-filenames", "120")
-                addOption("--concurrent-fragments", "4")
-                addOption("--retries", "3")
-                addOption("--fragment-retries", "3")
-                addOption("--no-check-certificates")
-                addOption("--cache-dir", ytdlpCacheDir.absolutePath)
-                addOption("-P", workDir.absolutePath)
-                addOption("-P", "temp:${tempDir.absolutePath}")
-                // Preserve full Arabic & Unicode titles (or user's custom title) safely inside writable workDir
-                val safeCustomName = config.customFileName
-                    ?.let { StorageHelper.sanitizeFileName(it, "") }
-                    ?.takeIf { it.isNotBlank() }
-                if (safeCustomName != null) {
-                    addOption("-o", "$prefix$safeCustomName.%(ext)s")
-                } else {
-                    addOption("-o", "$prefix%(title).90s.%(ext)s")
-                }
+            fun buildDownloadReq(tikTokFallback: Boolean, forceBestFormat: Boolean): YoutubeDLRequest =
+                YoutubeDLRequest(config.url.trim()).apply {
+                    addOption("--no-playlist")
+                    addOption("--no-mtime")
+                    addOption("--no-warnings")
+                    addOption("--newline")
+                    addOption("--concurrent-fragments", "4")
+                    addOption("--retries", "3")
+                    addOption("--fragment-retries", "3")
+                    addOption("--no-check-certificates")
+                    addOption("--cache-dir", ytdlpCacheDir.absolutePath)
+                    // Always download to a short pure-ASCII filename inside writable workDir
+                    // so Arabic diacritics / long captions / emojis NEVER trigger Errno 2 or Errno 36!
+                    addOption("-P", workDir.absolutePath)
+                    addOption("-o", "nazzel_%(autonumber)s.%(ext)s")
+                    addOption("--write-info-json")
 
-                val specific = config.specificFormatId
-                if (!specific.isNullOrBlank()) {
-                    if (config.specificFormatIsAudioOnly) {
-                        addOption("-f", specific)
-                        addOption("--add-metadata")
-                    } else {
-                        val audioMerge = if (config.preferH264Compat) {
-                            "$specific+bestaudio[acodec^=mp4a]/$specific+bestaudio/$specific/best"
+                    if (tikTokFallback) {
+                        addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
+                    }
+
+                    val specific = config.specificFormatId
+                    if (forceBestFormat) {
+                        if (config.qualityPreset.isAudio || config.specificFormatIsAudioOnly) {
+                            addOption("-x")
+                            addOption("--audio-format", config.qualityPreset.audioExt ?: "mp3")
+                            addOption("--audio-quality", "0")
                         } else {
-                            "$specific+bestaudio/$specific/best"
+                            addOption("-f", "bestvideo+bestaudio/best")
+                            addOption("--merge-output-format", "mp4")
                         }
-                        addOption("-f", audioMerge)
+                    } else if (!specific.isNullOrBlank()) {
+                        if (config.specificFormatIsAudioOnly) {
+                            addOption("-f", specific)
+                            addOption("--add-metadata")
+                        } else {
+                            val audioMerge = if (config.preferH264Compat) {
+                                "$specific+bestaudio[acodec^=mp4a]/$specific+bestaudio/$specific/best"
+                            } else {
+                                "$specific+bestaudio/$specific/best"
+                            }
+                            addOption("-f", audioMerge)
+                            addOption("--merge-output-format", "mp4")
+                        }
+                    } else if (config.qualityPreset.isAudio) {
+                        val audioExt = config.qualityPreset.audioExt ?: "mp3"
+                        addOption("-x")
+                        addOption("--audio-format", audioExt)
+                        addOption("--audio-quality", "0")
+                        addOption("--add-metadata")
+                        if (audioExt == "mp3" || audioExt == "m4a" || audioExt == "flac") {
+                            addOption("--embed-thumbnail")
+                        }
+                    } else {
+                        val selector = buildVideoFormatSelector(
+                            url = config.url,
+                            maxHeight = config.qualityPreset.maxHeight,
+                            preferH264 = config.preferH264Compat
+                        )
+                        addOption("-f", selector)
                         addOption("--merge-output-format", "mp4")
                     }
-                } else if (config.qualityPreset.isAudio) {
-                    val audioExt = config.qualityPreset.audioExt ?: "mp3"
-                    addOption("-x")
-                    addOption("--audio-format", audioExt)
-                    addOption("--audio-quality", "0")
-                    addOption("--add-metadata")
-                    if (audioExt == "mp3" || audioExt == "m4a" || audioExt == "flac") {
-                        addOption("--embed-thumbnail")
+
+                    // Online Clip Trim (--download-sections "*start-end")
+                    val clipStart = config.clipStart?.trim().orEmpty()
+                    val clipEnd = config.clipEnd?.trim().orEmpty()
+                    val timeRe = Regex("^\\d{1,2}:\\d{2}(?::\\d{2})?$")
+                    if ((clipStart.isNotEmpty() && timeRe.matches(clipStart)) || (clipEnd.isNotEmpty() && timeRe.matches(clipEnd))) {
+                        val s = if (clipStart.isNotEmpty() && timeRe.matches(clipStart)) clipStart else "0:00"
+                        val e = if (clipEnd.isNotEmpty() && timeRe.matches(clipEnd)) clipEnd else "inf"
+                        addOption("--download-sections", "*$s-$e")
+                        addOption("--force-keyframes-at-cuts")
                     }
-                } else {
-                    val selector = buildVideoFormatSelector(
-                        url = config.url,
-                        maxHeight = config.qualityPreset.maxHeight,
-                        preferH264 = config.preferH264Compat
-                    )
-                    addOption("-f", selector)
-                    addOption("--merge-output-format", "mp4")
+
+                    if (config.sponsorBlock) {
+                        addOption("--sponsorblock-remove", "sponsor,selfpromo,interaction")
+                    }
+                    if (config.embedSubtitles && !config.qualityPreset.isAudio && !config.specificFormatIsAudioOnly) {
+                        addOption("--write-subs")
+                        addOption("--write-auto-subs")
+                        addOption("--sub-langs", config.subtitleLangs)
+                        addOption("--embed-subs")
+                    }
+                    if (config.splitChapters) {
+                        addOption("--split-chapters")
+                    }
+                    prepareCookiesFile(cookiesContent)?.let {
+                        addOption("--cookies", it.absolutePath)
+                    }
                 }
 
-                // Online Clip Trim (--download-sections "*start-end")
-                val clipStart = config.clipStart?.trim().orEmpty()
-                val clipEnd = config.clipEnd?.trim().orEmpty()
-                val timeRe = Regex("^\\d{1,2}:\\d{2}(?::\\d{2})?$")
-                if ((clipStart.isNotEmpty() && timeRe.matches(clipStart)) || (clipEnd.isNotEmpty() && timeRe.matches(clipEnd))) {
-                    val s = if (clipStart.isNotEmpty() && timeRe.matches(clipStart)) clipStart else "0:00"
-                    val e = if (clipEnd.isNotEmpty() && timeRe.matches(clipEnd)) clipEnd else "inf"
-                    addOption("--download-sections", "*$s-$e")
-                    addOption("--force-keyframes-at-cuts")
-                }
-
-                if (config.sponsorBlock) {
-                    addOption("--sponsorblock-remove", "sponsor,selfpromo,interaction")
-                }
-                if (config.embedSubtitles && !config.qualityPreset.isAudio && !config.specificFormatIsAudioOnly) {
-                    addOption("--write-subs")
-                    addOption("--write-auto-subs")
-                    addOption("--sub-langs", config.subtitleLangs)
-                    addOption("--embed-subs")
-                }
-                if (config.splitChapters) {
-                    addOption("--split-chapters")
-                }
-                prepareCookiesFile(cookiesContent)?.let {
-                    addOption("--cookies", it.absolutePath)
+            fun runAttempt(tikTokFallback: Boolean, forceBestFormat: Boolean) {
+                workDir.listFiles()?.forEach { it.deleteRecursively() }
+                YoutubeDL.getInstance().execute(buildDownloadReq(tikTokFallback, forceBestFormat), processId) { progress, etaInSeconds, line ->
+                    onProgress(parseProgressLine(progress, etaInSeconds, line), line)
                 }
             }
 
-            YoutubeDL.getInstance().execute(req, processId) { progress, etaInSeconds, line ->
-                onProgress(parseProgressLine(progress, etaInSeconds, line), line)
+            try {
+                runAttempt(tikTokFallback = false, forceBestFormat = false)
+            } catch (firstErr: Exception) {
+                val msg = firstErr.message.orEmpty()
+                val lower = msg.lowercase()
+                when {
+                    lower.contains("canceled") || lower.contains("cancelled") || lower.contains("destroyed") -> throw firstErr
+                    lower.contains("requested format is not available") || lower.contains("no such format") -> {
+                        runAttempt(tikTokFallback = false, forceBestFormat = true)
+                    }
+                    isTikTokUrl(config.url) -> {
+                        try {
+                            runAttempt(tikTokFallback = true, forceBestFormat = false)
+                        } catch (secondErr: Exception) {
+                            if (shouldAutoHealError(secondErr.message) && trySilentAutoHeal()) {
+                                runAttempt(tikTokFallback = false, forceBestFormat = false)
+                            } else {
+                                throw secondErr
+                            }
+                        }
+                    }
+                    shouldAutoHealError(msg) && trySilentAutoHeal() -> {
+                        runAttempt(tikTokFallback = false, forceBestFormat = false)
+                    }
+                    else -> throw firstErr
+                }
             }
 
             val outputFiles = workDir.walkTopDown()
                 .filter {
                     it.isFile &&
-                        !it.absolutePath.contains("/_tmp/") &&
                         !it.name.endsWith(".part") &&
                         !it.name.endsWith(".ytdl") &&
                         !it.name.endsWith(".temp") &&
                         !it.name.endsWith(".tmp") &&
+                        !it.name.endsWith(".json") &&
+                        !it.name.endsWith(".txt") &&
                         !it.name.endsWith(".webp") &&
                         !it.name.endsWith(".jpg") &&
                         !it.name.endsWith(".vtt") &&
@@ -495,11 +583,31 @@ class YtDlpService(
                 throw IllegalStateException("Download finished without producing an output file")
             }
 
-            outputFiles.map { file ->
+            // Resolve clean final Arabic/English display filename in Kotlin (immune to OS/Python path bugs)
+            val extractedRealTitle = runCatching {
+                val infoJsonFile = workDir.listFiles()?.firstOrNull { it.name.endsWith(".info.json") }
+                infoJsonFile?.readText(Charsets.UTF_8)?.let { txt ->
+                    json.parseToJsonElement(txt).jsonObject["title"]?.jsonPrimitive?.contentOrNull?.trim()
+                }
+            }.getOrNull()?.takeIf { it.isNotBlank() && it != "NA" }
+
+            val fallbackTitle = config.title.trim().takeIf {
+                it.isNotBlank() && !it.startsWith("http", ignoreCase = true)
+            }
+            val rawBaseTitle = config.customFileName?.trim()?.takeIf { it.isNotBlank() }
+                ?: extractedRealTitle
+                ?: fallbackTitle
+                ?: "nazzel_media"
+            val cleanBaseTitle = StorageHelper.sanitizeFileName(rawBaseTitle, "nazzel_media")
+
+            outputFiles.mapIndexed { idx, file ->
+                val ext = file.extension.ifBlank { if (config.qualityPreset.isAudio) (config.qualityPreset.audioExt ?: "mp3") else "mp4" }
+                val suffix = if (outputFiles.size > 1) "_${idx + 1}" else ""
+                val desiredName = "$prefix$cleanBaseTitle$suffix.$ext"
                 StorageHelper.saveToPublicDownloads(
                     context = appContext,
                     sourceFile = file,
-                    desiredFileName = file.name,
+                    desiredFileName = desiredName,
                     subfolder = config.subfolderName
                 )
             }

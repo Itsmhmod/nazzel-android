@@ -81,7 +81,6 @@ import com.itsmhmod.nazzel.ui.components.FloatingGlassToast
 import com.itsmhmod.nazzel.ui.components.FloatingNavItem
 import com.itsmhmod.nazzel.ui.components.MiniLiveDownloadBar
 import com.itsmhmod.nazzel.ui.components.NazzelBrandMark
-import com.itsmhmod.nazzel.ui.components.StatusPill
 import com.itsmhmod.nazzel.ui.components.bounceClick
 import com.itsmhmod.nazzel.ui.i18n.stringsFor
 import com.itsmhmod.nazzel.ui.screens.HomeScreen
@@ -156,7 +155,6 @@ class MainActivity : ComponentActivity() {
 private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
     val colors = LocalNazzelColors.current
     val settings by viewModel.settings.collectAsState()
-    val engine by viewModel.engineState.collectAsState()
     val tasks by viewModel.tasks.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsState()
     val toastMsg by viewModel.toastMessage.collectAsState()
@@ -193,20 +191,12 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
         AppTheme.SNOW -> Icons.Rounded.LightMode
     }
 
-    val (pillText, pillColor, pillBg) = when {
-        engine.updatingYtDlp -> Triple(strings.engineUpdating, colors.accent, colors.accentSoft)
-        engine.initializing -> Triple(strings.engineInitializing, colors.warning, colors.warningSoft)
-        engine.initialized -> Triple(strings.engineReady, colors.success, colors.successSoft)
-        else -> Triple(strings.engineError, colors.danger, colors.dangerSoft)
-    }
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bg)
     ) {
         val useRail = maxWidth >= 600.dp
-        val isCompactPhone = maxWidth < 360.dp
 
         ArchitecturalDotCanvas()
 
@@ -294,7 +284,7 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(colors.railBg.copy(alpha = 0.72f))
+                            .background(colors.railBg)
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -303,13 +293,6 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                             Text(strings.appName, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
                             Text(strings.tagline, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Spacer(Modifier.width(12.dp))
-                        StatusPill(
-                            text = pillText,
-                            dotColor = pillColor,
-                            backgroundColor = pillBg,
-                            pulsing = engine.initialized || engine.initializing || engine.updatingYtDlp
-                        )
                     }
                     HorizontalDivider(color = colors.border, thickness = 1.dp)
 
@@ -348,20 +331,20 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                 }
             }
         } else {
-            // Compact & Standard Phones: Responsive TopBar + MiniLiveDownloadBar + FloatingGlassNavBar
+            // Compact & Standard Phones: Clean Apple-minimal TopBar + MiniLiveDownloadBar + FloatingGlassNavBar
             Scaffold(
                 containerColor = Color.Transparent,
                 topBar = {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(colors.bg.copy(alpha = 0.88f))
+                            .background(colors.bg)
                             .statusBarsPadding()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                                .padding(horizontal = 18.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -373,14 +356,6 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                                 fontSize = 19.sp,
                                 maxLines = 1,
                                 modifier = Modifier.weight(1f)
-                            )
-
-                            StatusPill(
-                                text = if (isCompactPhone && engine.initialized) "OK" else pillText,
-                                dotColor = pillColor,
-                                backgroundColor = pillBg,
-                                pulsing = engine.initialized || engine.initializing || engine.updatingYtDlp,
-                                modifier = Modifier.bounceClick { viewModel.selectTab(3) }
                             )
 
                             Box(
@@ -400,6 +375,7 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                                 )
                             }
                         }
+                        HorizontalDivider(color = colors.border, thickness = 0.5.dp)
                     }
                 },
                 bottomBar = {

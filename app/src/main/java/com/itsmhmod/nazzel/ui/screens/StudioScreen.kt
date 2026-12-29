@@ -114,7 +114,7 @@ fun StudioScreen(
     val tiles = listOf(
         StudioTileSpec(ActiveStudioTool.CONVERTER, strings.toolConverter, strings.toolConverterDesc, "100% Offline", Icons.Rounded.Transform, Color(0xFFF59E0B)),
         StudioTileSpec(ActiveStudioTool.MERGER, strings.toolMerger, strings.toolMergerDesc, "100% Offline", Icons.Rounded.Merge, Color(0xFF10B981)),
-        StudioTileSpec(ActiveStudioTool.PLAYLIST_CALC, strings.toolPlaylistCalc, strings.toolPlaylistCalcDesc, "yt-dlp", Icons.Rounded.Calculate, Color(0xFF38BDF8)),
+        StudioTileSpec(ActiveStudioTool.PLAYLIST_CALC, strings.toolPlaylistCalc, strings.toolPlaylistCalcDesc, "Online", Icons.Rounded.Calculate, Color(0xFF38BDF8)),
         StudioTileSpec(ActiveStudioTool.TRANSCRIPT, strings.toolTranscript, strings.toolTranscriptDesc, "SRT / TXT", Icons.Rounded.Description, Color(0xFFA855F7)),
         StudioTileSpec(ActiveStudioTool.COVER, strings.toolCover, strings.toolCoverDesc, "HD Art", Icons.Rounded.Image, Color(0xFFF43F5E)),
         StudioTileSpec(ActiveStudioTool.FFPROBE, strings.toolProbe, strings.toolProbeDesc, "100% Offline", Icons.Rounded.Info, Color(0xFF6366F1))

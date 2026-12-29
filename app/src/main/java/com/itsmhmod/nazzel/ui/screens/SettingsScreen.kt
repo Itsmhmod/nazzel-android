@@ -41,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,7 +64,6 @@ fun SettingsScreen(
 ) {
     val colors = LocalNazzelColors.current
     val settings by viewModel.settings.collectAsState()
-    val engine by viewModel.engineState.collectAsState()
     val isAr = settings.language == AppLanguage.ARABIC
 
     LazyColumn(
@@ -122,59 +120,7 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Engine & Self-Repair
-        item {
-            SectionLabel(if (isAr) "المحرك والإصلاح الذاتي" else "ENGINE & SELF-REPAIR")
-            Spacer(Modifier.height(6.dp))
-            NazzelCard {
-                EngineStatusRow("yt-dlp", engine.ytDlpVersion, engine.initialized)
-                EngineStatusRow("FFmpeg 7.1", if (engine.ffmpegAvailable) "Ready" else "Unavailable", engine.ffmpegAvailable)
-                EngineStatusRow("FFprobe", if (engine.ffprobeAvailable) "Ready" else "Unavailable", engine.ffprobeAvailable)
-
-                SettingsToggleRow(
-                    label = if (isAr) "قناة Nightly (أحدث إصلاحات تيك توك ويوتيوب)" else "Nightly Channel (fastest TikTok/YouTube fixes)",
-                    checked = settings.useNightlyChannel,
-                    onCheckedChange = viewModel::setUseNightlyChannel
-                )
-
-                if (engine.statusMessage != null) {
-                    Text(engine.statusMessage!!, color = colors.accent, fontSize = 12.sp)
-                }
-                if (engine.error != null) {
-                    Text(engine.error!!, color = colors.danger, fontSize = 12.sp)
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = { viewModel.updateYtDlpEngine() },
-                        enabled = !engine.updatingYtDlp && !engine.initializing,
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
-                    ) {
-                        if (engine.updatingYtDlp) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.ctaText)
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.engineUpdating, fontSize = 12.sp)
-                        } else {
-                            Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.engineUpdateBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = { viewModel.reinitializeEngine() },
-                        modifier = Modifier.height(44.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
-
-        // 3. Default Download Options
+        // 2. Default Download Options
         item {
             SectionLabel(if (isAr) "خيارات التحميل الافتراضية" else "DEFAULT DOWNLOAD OPTIONS")
             Spacer(Modifier.height(6.dp))
@@ -409,27 +355,6 @@ private fun ThemeOptionCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun EngineStatusRow(label: String, value: String, ok: Boolean) {
-    val colors = LocalNazzelColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = colors.text2, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        LtrBox {
-            Text(
-                value,
-                color = if (ok) colors.success else colors.muted,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold
-            )
         }
     }
 }

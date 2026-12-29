@@ -52,11 +52,11 @@ object FriendlyErrorMapper {
             return FriendlyError(
                 title = if (ar) "تيك توك يرفض الطلب مؤقتًا" else "TikTok Blocked This Request",
                 message = if (ar) {
-                    "تيك توك يغيّر حماية الروابط باستمرار. جرّب تحديث محرك yt-dlp بضغطة واحدة ثم أعد المحاولة."
+                    "تيك توك يغيّر حماية الروابط باستمرار. اضغط إعادة المحاولة وسيقوم التطبيق بالتحديث والمحاولة تلقائيًا."
                 } else {
-                    "TikTok frequently updates its extraction checks. Tap Update Engine below and try again."
+                    "TikTok temporarily blocked this link. Tap Retry and Nazzel will refresh and try again automatically."
                 },
-                actionType = ErrorActionType.UPDATE_ENGINE,
+                actionType = ErrorActionType.RETRY,
                 technicalDetails = clean
             )
         }
@@ -131,13 +131,13 @@ object FriendlyErrorMapper {
 
         // 7. Generic fallback with clean message
         return FriendlyError(
-            title = if (ar) "تعذر إكمال العملية" else "Could Not Complete Request",
+            title = if (ar) "تعذر إكمال التحميل" else "Could Not Complete Download",
             message = if (ar) {
-                "حدث خطأ أثناء معالجة الرابط. جرّب تحديث المحرك أو إعادة المحاولة."
+                "حدثت مشكلة مؤقتة أثناء التحميل. اضغط إعادة المحاولة، ولو استمرت جرّب جودة أخرى."
             } else {
-                "Something went wrong while processing this link. Try updating the engine or retrying."
+                "A temporary error occurred during download. Tap Retry, or try a different quality."
             },
-            actionType = ErrorActionType.UPDATE_ENGINE,
+            actionType = ErrorActionType.RETRY,
             technicalDetails = clean
         )
     }

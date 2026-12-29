@@ -620,7 +620,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         val st = _studioState.value
         val uri = st.converterUri ?: return
         viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, progress = -1f, error = null, lastSavedFile = null, lastOriginalBytes = 0L, statusText = "Starting FFmpeg...") }
+            _studioState.update { it.copy(busy = true, progress = -1f, error = null, lastSavedFile = null, lastOriginalBytes = 0L, statusText = "Processing...") }
             try {
                 val res = app.ffmpegStudioService.runOperation(
                     inputUri = uri,
