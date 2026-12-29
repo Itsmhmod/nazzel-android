@@ -18,7 +18,7 @@
       <img src="docs/assets/badge-desktop.svg" alt="Nazzel Desktop for PC & Mac" height="30" />
     </a>
     &nbsp;
-    <a href="https://github.com/Itsmhmod/nazzel-android/releases">
+    <a href="LICENSE">
       <img src="docs/assets/badge-license.svg" alt="MIT License" height="30" />
     </a>
     &nbsp;
@@ -28,11 +28,12 @@
   </p>
 
   <p>
+    <a href="https://nazzel-web.vercel.app/"><strong>Website</strong></a> &nbsp;·&nbsp;
     <a href="#why-nazzel-mobile"><strong>Why Nazzel?</strong></a> &nbsp;·&nbsp;
     <a href="#key-capabilities"><strong>Capabilities</strong></a> &nbsp;·&nbsp;
     <a href="#media-tools-studio"><strong>Media Tools Studio</strong></a> &nbsp;·&nbsp;
     <a href="#download"><strong>Download APK</strong></a> &nbsp;·&nbsp;
-    <a href="#build-from-source"><strong>Build</strong></a> &nbsp;·&nbsp;
+    <a href="https://nazzel-web.vercel.app/support"><strong>Support</strong></a> &nbsp;·&nbsp;
     <a href="#العربية"><strong>العربية</strong></a>
   </p>
 </div>
@@ -147,4 +148,10 @@ Multi-ABI release APKs are generated under `app/build/outputs/apk/release/`.
 - **6 أدوات أوفلاين في الاستوديو:** ضغط الفيديو لحجم محدد (واتساب 16MB / ديسكورد 8MB / تيليجرام 50MB)، استخراج MP3، دمج الفيديوهات مع ترتيبها، قص وتسريع وإنشاء GIF، حاسبة قوائم التشغيل، استخراج النصوص والترجمة، جالب الغلاف HD، ومعلومات الملفات.
 - **مناسب لكل أجهزة أندرويد (من أندرويد 7 لحد أندرويد 15):** حمّل نسخة **`arm64-v8a`** (حجمها ~65 MB) لمعظم الموبايلات الحديثة من [صفحة الإصدارات](https://github.com/Itsmhmod/nazzel-android/releases/latest).
 
+</div>
+
+---
+
+<div align="center">
+  <p><sub>Part of the <strong><a href="https://nazzel-web.vercel.app/">Nazzel Ecosystem</a></strong> (Windows · macOS · Linux · Android) · <a href="https://nazzel-web.vercel.app/support">Support Development</a> · <a href="LICENSE">MIT License</a></sub></p>
 </div>

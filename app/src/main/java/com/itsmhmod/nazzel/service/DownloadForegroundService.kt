@@ -34,6 +34,18 @@ class DownloadForegroundService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Android 15 (API 35) enforces a daily time limit on `dataSync` foreground services.
+     * Handling `onTimeout` gracefully prevents the system from throwing RemoteServiceException.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        (application as? NazzelApp)?.queueCoordinator?.cancelAllActive()
+        downloadsActive = false
+        studioActive = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL_ALL -> {
