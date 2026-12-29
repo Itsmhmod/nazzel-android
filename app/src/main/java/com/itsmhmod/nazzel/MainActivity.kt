@@ -99,6 +99,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by viewModel.settings.collectAsState()
+            val isLight = settings.theme == AppTheme.SNOW
+            LaunchedEffect(isLight) {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = isLight
+                controller.isAppearanceLightNavigationBars = isLight
+            }
             NazzelTheme(appTheme = settings.theme, language = settings.language) {
                 NazzelAdaptiveShell(viewModel = viewModel)
             }
@@ -308,40 +314,39 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(colors.railBg.copy(alpha = 0.92f))
+                            .background(colors.bg.copy(alpha = 0.88f))
                             .statusBarsPadding()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            NazzelBrandMark(size = if (isCompactPhone) 32.dp else 36.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = strings.appName,
-                                    color = colors.text,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = if (isCompactPhone) 15.sp else 17.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = strings.tagline,
-                                    color = colors.muted,
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            NazzelBrandMark(size = 32.dp)
+                            Text(
+                                text = strings.appName,
+                                color = colors.text,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            StatusPill(
+                                text = if (isCompactPhone && engine.initialized) "OK" else pillText,
+                                dotColor = pillColor,
+                                backgroundColor = pillBg,
+                                pulsing = engine.initialized || engine.initializing || engine.updatingYtDlp,
+                                modifier = Modifier.bounceClick { viewModel.selectTab(3) }
+                            )
 
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(colors.surface2)
+                                    .background(colors.surface)
                                     .border(1.dp, colors.borderStrong, CircleShape)
                                     .bounceClick { viewModel.cycleTheme() },
                                 contentAlignment = Alignment.Center
@@ -349,19 +354,11 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                                 Icon(
                                     imageVector = themeIcon,
                                     contentDescription = "Theme",
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = colors.text2,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
-
-                            StatusPill(
-                                text = if (isCompactPhone && engine.initialized) "OK" else pillText,
-                                dotColor = pillColor,
-                                backgroundColor = pillBg,
-                                pulsing = engine.initialized || engine.initializing || engine.updatingYtDlp
-                            )
                         }
-                        HorizontalDivider(color = colors.border, thickness = 1.dp)
                     }
                 },
                 bottomBar = {

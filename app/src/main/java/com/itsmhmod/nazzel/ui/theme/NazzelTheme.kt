@@ -18,10 +18,10 @@ import com.itsmhmod.nazzel.data.AppLanguage
 import com.itsmhmod.nazzel.data.AppTheme
 
 /**
- * Exact Nazzel Design System palette ported from desktop uiStyles.ts:
- * - Obsidian Dark
- * - Midnight Slate
- * - Snow Light
+ * Refined Apple/Linear-grade Nazzel Design System:
+ * - Obsidian Dark (OLED-friendly calm dark)
+ * - Midnight Slate (Deep sapphire slate)
+ * - Snow Light (Apple iOS grouped light canvas with crisp white surfaces)
  */
 @Immutable
 data class NazzelColors(
@@ -53,96 +53,105 @@ data class NazzelColors(
 
 val ObsidianPalette = NazzelColors(
     isDark = true,
-    bg = Color(0xFF09090B),
-    railBg = Color(0xFF0C0C0F),
-    surface = Color(0xFF121215),
-    surface2 = Color(0xFF18181C),
-    surfaceHover = Color(0xFF1F1F25),
-    inputBg = Color(0xFF0E0E11),
-    border = Color(0x14FFFFFF),
-    borderStrong = Color(0x29FFFFFF),
+    bg = Color(0xFF070709),
+    railBg = Color(0xFF0C0C10),
+    surface = Color(0xFF131317),
+    surface2 = Color(0xFF1A1A20),
+    surfaceHover = Color(0xFF23232B),
+    inputBg = Color(0xFF101014),
+    border = Color(0x12FFFFFF),
+    borderStrong = Color(0x24FFFFFF),
     text = Color(0xFFFAFAFA),
     text2 = Color(0xFFD4D4D8),
-    muted = Color(0xFF8A8A96),
+    muted = Color(0xFF8E8E98),
     dim = Color(0xFF52525B),
     ctaBg = Color(0xFFFAFAFA),
     ctaText = Color(0xFF09090B),
     accent = Color(0xFF38BDF8),
-    accentSoft = Color(0x1F38BDF8),
+    accentSoft = Color(0x1E38BDF8),
     success = Color(0xFF22C55E),
-    successSoft = Color(0x2122C55E),
+    successSoft = Color(0x1F22C55E),
     warning = Color(0xFFF59E0B),
-    warningSoft = Color(0x24F59E0B),
+    warningSoft = Color(0x21F59E0B),
     danger = Color(0xFFEF4444),
-    dangerSoft = Color(0x24EF4444),
-    dotColor = Color(0x0CFFFFFF)
+    dangerSoft = Color(0x1FEF4444),
+    dotColor = Color(0x09FFFFFF)
 )
 
 val MidnightPalette = NazzelColors(
     isDark = true,
-    bg = Color(0xFF0B0F19),
-    railBg = Color(0xFF0E1320),
-    surface = Color(0xFF131A29),
-    surface2 = Color(0xFF1A2336),
-    surfaceHover = Color(0xFF212C44),
-    inputBg = Color(0xFF0F1522),
-    border = Color(0x2194A3B8),
-    borderStrong = Color(0x3D94A3B8),
+    bg = Color(0xFF090E1A),
+    railBg = Color(0xFF0D1424),
+    surface = Color(0xFF121B2E),
+    surface2 = Color(0xFF19253D),
+    surfaceHover = Color(0xFF22314F),
+    inputBg = Color(0xFF0E1627),
+    border = Color(0x1A94A3B8),
+    borderStrong = Color(0x3394A3B8),
     text = Color(0xFFF8FAFC),
     text2 = Color(0xFFCBD5E1),
     muted = Color(0xFF94A3B8),
     dim = Color(0xFF64748B),
     ctaBg = Color(0xFFF8FAFC),
-    ctaText = Color(0xFF0B0F19),
+    ctaText = Color(0xFF090E1A),
     accent = Color(0xFF38BDF8),
-    accentSoft = Color(0x2438BDF8),
+    accentSoft = Color(0x2138BDF8),
     success = Color(0xFF22C55E),
-    successSoft = Color(0x2122C55E),
+    successSoft = Color(0x1F22C55E),
     warning = Color(0xFFF59E0B),
-    warningSoft = Color(0x24F59E0B),
+    warningSoft = Color(0x21F59E0B),
     danger = Color(0xFFEF4444),
-    dangerSoft = Color(0x24EF4444),
-    dotColor = Color(0x0E94A3B8)
+    dangerSoft = Color(0x1FEF4444),
+    dotColor = Color(0x0B94A3B8)
 )
 
 val SnowPalette = NazzelColors(
     isDark = false,
-    bg = Color(0xFFF6F7F9),
+    bg = Color(0xFFF2F2F7),
     railBg = Color(0xFFFFFFFF),
     surface = Color(0xFFFFFFFF),
-    surface2 = Color(0xFFF1F3F6),
-    surfaceHover = Color(0xFFE9ECF1),
-    inputBg = Color(0xFFFFFFFF),
-    border = Color(0x1709090B),
-    borderStrong = Color(0x2E09090B),
-    text = Color(0xFF09090B),
-    text2 = Color(0xFF27272A),
-    muted = Color(0xFF63636E),
+    surface2 = Color(0xFFE9ECF2),
+    surfaceHover = Color(0xFFE1E5EE),
+    inputBg = Color(0xFFF7F8FA),
+    border = Color(0x12000000),
+    borderStrong = Color(0x22000000),
+    text = Color(0xFF0A0A0C),
+    text2 = Color(0xFF2C2C32),
+    muted = Color(0xFF6B6B76),
     dim = Color(0xFFA1A1AA),
-    ctaBg = Color(0xFF09090B),
+    ctaBg = Color(0xFF0A0A0C),
     ctaText = Color(0xFFFFFFFF),
     accent = Color(0xFF0284C7),
-    accentSoft = Color(0x1A0284C7),
+    accentSoft = Color(0x170284C7),
     success = Color(0xFF16A34A),
-    successSoft = Color(0x1C16A34A),
+    successSoft = Color(0x1816A34A),
     warning = Color(0xFFD97706),
-    warningSoft = Color(0x1CD97706),
+    warningSoft = Color(0x1AD97706),
     danger = Color(0xFFDC2626),
-    dangerSoft = Color(0x1CDC2626),
-    dotColor = Color(0x0D09090B)
+    dangerSoft = Color(0x17DC2626),
+    dotColor = Color(0x0A000000)
 )
 
 val LocalNazzelColors = staticCompositionLocalOf { ObsidianPalette }
 
-private val NazzelTypography = Typography(
-    headlineSmall = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleSmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-    bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, lineHeight = 17.sp),
-    labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-    labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium)
-)
+/**
+ * Arabic cursive script MUST use letterSpacing = 0.sp so connected letters never break or clip.
+ */
+private fun typographyFor(language: AppLanguage): Typography {
+    val isAr = language == AppLanguage.ARABIC
+    val headingSpacing = if (isAr) 0.sp else (-0.4).sp
+    val titleSpacing = if (isAr) 0.sp else (-0.2).sp
+    return Typography(
+        headlineMedium = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp, letterSpacing = headingSpacing),
+        headlineSmall = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp, letterSpacing = headingSpacing),
+        titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp, letterSpacing = titleSpacing),
+        titleSmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, letterSpacing = 0.sp),
+        bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 22.sp, letterSpacing = 0.sp),
+        bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp, letterSpacing = 0.sp),
+        labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp, letterSpacing = 0.sp),
+        labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp, letterSpacing = 0.sp)
+    )
+}
 
 @Composable
 fun NazzelTheme(
@@ -198,7 +207,7 @@ fun NazzelTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = NazzelTypography,
+            typography = typographyFor(language),
             content = content
         )
     }

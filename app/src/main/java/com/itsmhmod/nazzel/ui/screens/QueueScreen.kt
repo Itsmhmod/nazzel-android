@@ -18,26 +18,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +58,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.itsmhmod.nazzel.data.AppLanguage
 import com.itsmhmod.nazzel.data.DownloadStatus
 import com.itsmhmod.nazzel.data.DownloadTask
 import com.itsmhmod.nazzel.data.HistoryItem
+import com.itsmhmod.nazzel.engine.ErrorActionType
+import com.itsmhmod.nazzel.engine.FriendlyErrorMapper
 import com.itsmhmod.nazzel.engine.StorageHelper
 import com.itsmhmod.nazzel.ui.NazzelViewModel
+import com.itsmhmod.nazzel.ui.components.AppleSegmentedControl
+import com.itsmhmod.nazzel.ui.components.FriendlyErrorBanner
+import com.itsmhmod.nazzel.ui.components.LtrBox
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.StatusPill
 import com.itsmhmod.nazzel.ui.i18n.Strings
@@ -67,101 +83,175 @@ fun QueueScreen(
     val context = LocalContext.current
     val tasks by viewModel.tasks.collectAsState()
     val history by viewModel.history.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val isAr = settings.language == AppLanguage.ARABIC
+
+    var sectionTab by rememberSaveable { mutableIntStateOf(if (tasks.isNotEmpty()) 0 else 1) }
+    var libraryQuery by remember { mutableStateOf("") }
+
+    val filteredHistory = remember(history, libraryQuery) {
+        if (libraryQuery.isBlank()) history
+        else history.filter { it.title.contains(libraryQuery, ignoreCase = true) || it.formatLabel.contains(libraryQuery, ignoreCase = true) }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Active Queue Header
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(strings.activeQueue, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                if (tasks.any { it.status == DownloadStatus.COMPLETED || it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED }) {
-                    TextButton(onClick = viewModel::clearCompletedTasks) {
-                        Text(strings.clearCompleted, color = colors.accent, fontSize = 12.sp)
-                    }
-                }
+        item(key = "queue_segment") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = if (isAr) "التحميلات والمكتبة" else "Downloads & Library",
+                    color = colors.text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp
+                )
+                AppleSegmentedControl(
+                    options = listOf(
+                        "${if (isAr) "النشطة" else "Active"} (${tasks.size})",
+                        "${if (isAr) "المكتبة" else "Library"} (${history.size})"
+                    ),
+                    selectedIndex = sectionTab,
+                    onSelect = { sectionTab = it }
+                )
             }
         }
 
-        if (tasks.isEmpty()) {
-            item {
-                NazzelCard {
+        if (sectionTab == 0) {
+            if (tasks.any { it.status == DownloadStatus.COMPLETED || it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED }) {
+                item(key = "clear_done_row") {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = viewModel::clearCompletedTasks) {
+                            Text(strings.clearCompleted, color = colors.accent, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            if (tasks.isEmpty()) {
+                item(key = "empty_queue") {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.DownloadDone,
+                        title = strings.noActiveDownloads,
+                        subtitle = if (isAr) "أي تحميل تبدأه هيظهر هنا بتقدم حي والسرعة والوقت المتبقي." else "Active downloads appear here with live speed, size, and ETA."
+                    )
+                }
+            } else {
+                items(tasks, key = { it.id }) { task ->
+                    QueueTaskCard(
+                        task = task,
+                        strings = strings,
+                        language = settings.language,
+                        onCancel = { viewModel.cancelTask(task.id) },
+                        onRetry = { viewModel.retryTask(task.id) },
+                        onUpdateEngine = { viewModel.updateYtDlpEngine() },
+                        onOpen = {
+                            task.publicUriString?.let { uri ->
+                                StorageHelper.openMediaUri(context, uri, StorageHelper.guessMimeType(task.publicDisplayPath ?: "file.mp4"))
+                            }
+                        },
+                        onShare = {
+                            task.publicUriString?.let { uri ->
+                                StorageHelper.shareMediaUri(context, uri, StorageHelper.guessMimeType(task.publicDisplayPath ?: "file.mp4"), task.config.title)
+                            }
+                        }
+                    )
+                }
+            }
+        } else {
+            if (history.size > 4) {
+                item(key = "library_search") {
+                    OutlinedTextField(
+                        value = libraryQuery,
+                        onValueChange = { libraryQuery = it },
+                        placeholder = { Text(if (isAr) "ابحث في مكتبتك..." else "Search your library...", fontSize = 13.sp, color = colors.muted) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp)) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.surface,
+                            unfocusedContainerColor = colors.surface,
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.border
+                        )
+                    )
+                }
+            }
+
+            if (history.isNotEmpty()) {
+                item(key = "clear_hist_row") {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, tint = colors.muted)
-                        Text(strings.noActiveDownloads, color = colors.muted, fontSize = 13.sp)
+                        LtrBox {
+                            Text("Downloads/Nazzel", color = colors.muted, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = viewModel::clearHistory) {
+                            Text(strings.clearHistory, color = colors.danger, fontSize = 12.sp)
+                        }
                     }
                 }
             }
-        } else {
-            items(tasks, key = { it.id }) { task ->
-                QueueTaskCard(
-                    task = task,
-                    strings = strings,
-                    onCancel = { viewModel.cancelTask(task.id) },
-                    onRetry = { viewModel.retryTask(task.id) },
-                    onOpen = {
-                        task.publicUriString?.let { uri ->
-                            StorageHelper.openMediaUri(context, uri, StorageHelper.guessMimeType(task.publicDisplayPath ?: "file.mp4"))
-                        }
-                    },
-                    onShare = {
-                        task.publicUriString?.let { uri ->
-                            StorageHelper.shareMediaUri(context, uri, StorageHelper.guessMimeType(task.publicDisplayPath ?: "file.mp4"), task.config.title)
-                        }
-                    }
-                )
+
+            if (filteredHistory.isEmpty()) {
+                item(key = "empty_library") {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.FolderOpen,
+                        title = if (isAr) "المكتبة فارغة" else "Library is empty",
+                        subtitle = strings.noHistoryYet
+                    )
+                }
+            } else {
+                items(filteredHistory, key = { it.id }) { item ->
+                    HistoryItemCard(
+                        item = item,
+                        strings = strings,
+                        onOpen = { item.uriString?.let { StorageHelper.openMediaUri(context, it, item.mimeType) } },
+                        onShare = { item.uriString?.let { StorageHelper.shareMediaUri(context, it, item.mimeType, item.title) } },
+                        onDelete = { viewModel.removeHistoryItem(item.id) }
+                    )
+                }
             }
         }
 
-        // History Section Header
-        item {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        item { Spacer(Modifier.height(14.dp)) }
+    }
+}
+
+@Composable
+private fun EmptyStateCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String
+) {
+    val colors = LocalNazzelColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(colors.surface2),
+                contentAlignment = Alignment.Center
             ) {
-                Text("${strings.historyTitle} (${history.size})", color = colors.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                if (history.isNotEmpty()) {
-                    TextButton(onClick = viewModel::clearHistory) {
-                        Text(strings.clearHistory, color = colors.danger, fontSize = 12.sp)
-                    }
-                }
+                Icon(icon, contentDescription = null, tint = colors.muted, modifier = Modifier.size(24.dp))
             }
+            Text(title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(subtitle, color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
         }
-
-        if (history.isEmpty()) {
-            item {
-                NazzelCard {
-                    Text(strings.noHistoryYet, color = colors.muted, fontSize = 13.sp)
-                }
-            }
-        } else {
-            items(history, key = { it.id }) { item ->
-                HistoryItemCard(
-                    item = item,
-                    strings = strings,
-                    onOpen = {
-                        item.uriString?.let { StorageHelper.openMediaUri(context, it, item.mimeType) }
-                    },
-                    onShare = {
-                        item.uriString?.let { StorageHelper.shareMediaUri(context, it, item.mimeType, item.title) }
-                    },
-                    onDelete = { viewModel.removeHistoryItem(item.id) }
-                )
-            }
-        }
-
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
@@ -169,12 +259,15 @@ fun QueueScreen(
 private fun QueueTaskCard(
     task: DownloadTask,
     strings: Strings,
+    language: AppLanguage,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
+    onUpdateEngine: () -> Unit,
     onOpen: () -> Unit,
     onShare: () -> Unit
 ) {
     val colors = LocalNazzelColors.current
+    val isAr = language == AppLanguage.ARABIC
     val (statusLabel, dotColor, bgColor) = when (task.status) {
         DownloadStatus.QUEUED -> Triple(strings.statusQueued, colors.muted, colors.surface2)
         DownloadStatus.DOWNLOADING -> Triple(strings.statusDownloading, colors.accent, colors.accentSoft)
@@ -225,6 +318,7 @@ private fun QueueTaskCard(
                     trackColor = colors.surface2
                 )
             }
+
             val metricsLine = when {
                 task.status == DownloadStatus.POST_PROCESSING -> strings.statusProcessing
                 else -> listOfNotNull(
@@ -238,70 +332,40 @@ private fun QueueTaskCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    metricsLine,
-                    color = colors.muted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (task.progress > 0f) {
-                    Text(
-                        "${task.progress.toInt()}%",
-                        color = colors.accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                LtrBox(modifier = Modifier.weight(1f)) {
+                    Text(metricsLine, color = colors.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            }
-        }
-
-        if (task.errorMessage != null) {
-            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-            androidx.compose.material3.Surface(
-                color = colors.dangerSoft,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        task.errorMessage,
-                        color = colors.danger,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = {
-                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(task.errorMessage))
-                        },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy error",
-                            tint = colors.danger,
-                            modifier = Modifier.size(15.dp)
-                        )
+                if (task.progress > 0f) {
+                    LtrBox {
+                        Text("${task.progress.toInt()}%", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        if (task.publicDisplayPath != null && task.status == DownloadStatus.COMPLETED) {
-            Text(
-                "${task.publicDisplayPath} · ${StorageHelper.formatBytes(task.fileSizeBytes)}",
-                color = colors.muted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        if (task.errorMessage != null) {
+            val friendly = FriendlyErrorMapper.map(task.errorMessage, language)
+            FriendlyErrorBanner(
+                error = friendly,
+                isArabic = isAr,
+                onAction = when (friendly.actionType) {
+                    ErrorActionType.UPDATE_ENGINE -> onUpdateEngine
+                    ErrorActionType.RETRY -> onRetry
+                    ErrorActionType.NONE -> null
+                }
             )
+        }
+
+        if (task.publicDisplayPath != null && task.status == DownloadStatus.COMPLETED) {
+            LtrBox {
+                Text(
+                    "${task.publicDisplayPath} · ${StorageHelper.formatBytes(task.fileSizeBytes)}",
+                    color = colors.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Row(
@@ -356,79 +420,84 @@ private fun HistoryItemCard(
     onDelete: () -> Unit
 ) {
     val colors = LocalNazzelColors.current
-    NazzelCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surface2),
-                contentAlignment = Alignment.Center
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (!item.thumbnail.isNullOrBlank()) {
-                    AsyncImage(
-                        model = item.thumbnail,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        if (item.isStudioOutput) Icons.Rounded.AutoFixHigh else Icons.Rounded.VideoFile,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(24.dp)
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface2),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!item.thumbnail.isNullOrBlank()) {
+                        AsyncImage(
+                            model = item.thumbnail,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            if (item.isStudioOutput) Icons.Rounded.AutoFixHigh else Icons.Rounded.VideoFile,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(item.title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LtrBox {
+                        Text(
+                            "${item.formatLabel} · ${StorageHelper.formatBytes(item.fileSizeBytes)}",
+                            color = colors.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    LtrBox {
+                        Text(item.displayPath, color = colors.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.muted, modifier = Modifier.size(19.dp))
                 }
             }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(item.title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${item.formatLabel} · ${StorageHelper.formatBytes(item.fileSizeBytes)}",
-                    color = colors.accent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    item.displayPath,
-                    color = colors.muted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
-            }
-        }
-
-        if (item.uriString != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onOpen,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 6.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(strings.openFile, fontSize = 12.sp)
-                }
-                OutlinedButton(
-                    onClick = onShare,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 6.dp)
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(strings.shareFile, fontSize = 12.sp)
+            if (item.uriString != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpen,
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 7.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(strings.openFile, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onShare,
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 7.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(strings.shareFile, fontSize = 12.sp)
+                    }
                 }
             }
         }

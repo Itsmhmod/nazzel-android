@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -546,3 +547,202 @@ fun FloatingGlassNavBar(
         }
     }
 }
+
+/**
+ * Forces strict Left-to-Right direction for URLs, file paths, speeds, and technical specs
+ * even inside Arabic RTL screens so URLs never invert or clip awkwardly.
+ */
+@Composable
+fun LtrBox(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+    ) {
+        Box(modifier = modifier) { content() }
+    }
+}
+
+/**
+ * Apple iOS-inspired Segmented Control with spring-animated sliding thumb.
+ */
+@Composable
+fun AppleSegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalNazzelColors.current
+    val haptic = LocalHapticFeedback.current
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.inputBg,
+        border = BorderStroke(1.dp, colors.border)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp)
+        ) {
+            val count = options.size.coerceAtLeast(1)
+            val tabWidth = maxWidth / count
+            val offset by animateDpAsState(
+                targetValue = tabWidth * selectedIndex,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                label = "segmentOffset"
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset(x = offset)
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface2)
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(10.dp))
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                options.forEachIndexed { idx, label ->
+                    val selected = idx == selectedIndex
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (!selected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelect(idx)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) colors.text else colors.muted,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Calm, human-readable error card replacing raw terminal stderr dumps.
+ */
+@Composable
+fun FriendlyErrorBanner(
+    error: com.itsmhmod.nazzel.engine.FriendlyError,
+    isArabic: Boolean,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalNazzelColors.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var showTech by remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.dangerSoft,
+        border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.30f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = error.title,
+                color = colors.danger,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+            )
+            Text(
+                text = error.message,
+                color = colors.text2,
+                fontSize = 12.sp,
+                lineHeight = 19.sp
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onAction != null && error.actionType != com.itsmhmod.nazzel.engine.ErrorActionType.NONE) {
+                    val actionLabel = when (error.actionType) {
+                        com.itsmhmod.nazzel.engine.ErrorActionType.UPDATE_ENGINE ->
+                            if (isArabic) "تحديث المحرك الآن" else "Update Engine"
+                        com.itsmhmod.nazzel.engine.ErrorActionType.RETRY ->
+                            if (isArabic) "إعادة المحاولة" else "Retry"
+                        else -> ""
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = onAction,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = colors.ctaBg,
+                            contentColor = colors.ctaText
+                        )
+                    ) {
+                        Text(actionLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                androidx.compose.material3.TextButton(
+                    onClick = { showTech = !showTech },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (showTech) {
+                            if (isArabic) "إخفاء التفاصيل" else "Hide details"
+                        } else {
+                            if (isArabic) "التفاصيل التقنية" else "Technical details"
+                        },
+                        color = colors.muted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            if (showTech) {
+                LtrBox(modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = colors.inputBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(error.technicalDetails))
+                            }
+                    ) {
+                        Text(
+                            text = error.technicalDetails,
+                            color = colors.muted,
+                            fontSize = 11.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

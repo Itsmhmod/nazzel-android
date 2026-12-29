@@ -232,14 +232,14 @@ fun StudioScreen(
 
                 if (studio.error != null) {
                     item {
-                        Surface(
-                            color = colors.dangerSoft,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.4f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(studio.error.orEmpty(), color = colors.danger, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
-                        }
+                        val friendly = com.itsmhmod.nazzel.engine.FriendlyErrorMapper.map(studio.error, language)
+                        com.itsmhmod.nazzel.ui.components.FriendlyErrorBanner(
+                            error = friendly,
+                            isArabic = language == AppLanguage.ARABIC,
+                            onAction = if (friendly.actionType == com.itsmhmod.nazzel.engine.ErrorActionType.UPDATE_ENGINE) {
+                                { viewModel.updateYtDlpEngine() }
+                            } else null
+                        )
                     }
                 }
 

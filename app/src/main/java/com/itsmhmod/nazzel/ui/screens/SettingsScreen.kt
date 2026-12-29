@@ -3,7 +3,6 @@ package com.itsmhmod.nazzel.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,10 +25,8 @@ import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -46,12 +43,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itsmhmod.nazzel.BuildConfig
 import com.itsmhmod.nazzel.data.AppLanguage
 import com.itsmhmod.nazzel.data.AppTheme
 import com.itsmhmod.nazzel.ui.NazzelViewModel
+import com.itsmhmod.nazzel.ui.components.AppleSegmentedControl
+import com.itsmhmod.nazzel.ui.components.LtrBox
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.StatusPill
 import com.itsmhmod.nazzel.ui.components.bounceClick
@@ -66,43 +66,44 @@ fun SettingsScreen(
     val colors = LocalNazzelColors.current
     val settings by viewModel.settings.collectAsState()
     val engine by viewModel.engineState.collectAsState()
-    var cookiesDraft by remember(settings.cookiesContent) { mutableStateOf(settings.cookiesContent) }
+    val isAr = settings.language == AppLanguage.ARABIC
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text(strings.settingsTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(strings.settingsTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         }
 
-        // 1. 3 Harmonized Themes
+        // 1. Appearance & Language (Apple Grouped)
         item {
+            SectionLabel(if (isAr) "المظهر واللغة" else "APPEARANCE & LANGUAGE")
+            Spacer(Modifier.height(6.dp))
             NazzelCard(elevated = true) {
-                Text(strings.appearanceSection, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ThemeOptionCard(
-                        name = strings.themeObsidian,
-                        bgPreview = Color(0xFF09090B),
-                        surfacePreview = Color(0xFF18181C),
+                        name = "Obsidian",
+                        bgPreview = Color(0xFF070709),
+                        surfacePreview = Color(0xFF1A1A20),
                         accentPreview = Color(0xFF38BDF8),
                         selected = settings.theme == AppTheme.OBSIDIAN,
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.setTheme(AppTheme.OBSIDIAN) }
                     )
                     ThemeOptionCard(
-                        name = strings.themeMidnight,
-                        bgPreview = Color(0xFF0B0F19),
-                        surfacePreview = Color(0xFF1A2336),
+                        name = "Midnight",
+                        bgPreview = Color(0xFF090E1A),
+                        surfacePreview = Color(0xFF19253D),
                         accentPreview = Color(0xFF38BDF8),
                         selected = settings.theme == AppTheme.MIDNIGHT,
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.setTheme(AppTheme.MIDNIGHT) }
                     )
                     ThemeOptionCard(
-                        name = strings.themeSnow,
-                        bgPreview = Color(0xFFF6F7F9),
+                        name = "Snow",
+                        bgPreview = Color(0xFFF2F2F7),
                         surfacePreview = Color(0xFFFFFFFF),
                         accentPreview = Color(0xFF0284C7),
                         selected = settings.theme == AppTheme.SNOW,
@@ -110,40 +111,29 @@ fun SettingsScreen(
                         onClick = { viewModel.setTheme(AppTheme.SNOW) }
                     )
                 }
+
+                AppleSegmentedControl(
+                    options = listOf("العربية (RTL)", "English (LTR)"),
+                    selectedIndex = if (settings.language == AppLanguage.ARABIC) 0 else 1,
+                    onSelect = { idx ->
+                        viewModel.setLanguage(if (idx == 0) AppLanguage.ARABIC else AppLanguage.ENGLISH)
+                    }
+                )
             }
         }
 
-        // 2. Language & RTL Toggle
+        // 2. Engine & Self-Repair
         item {
+            SectionLabel(if (isAr) "المحرك والإصلاح الذاتي" else "ENGINE & SELF-REPAIR")
+            Spacer(Modifier.height(6.dp))
             NazzelCard {
-                Text(strings.languageSection, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(
-                        selected = settings.language == AppLanguage.ARABIC,
-                        onClick = { viewModel.setLanguage(AppLanguage.ARABIC) },
-                        label = { Text("العربية (RTL)", fontWeight = FontWeight.SemiBold) }
-                    )
-                    FilterChip(
-                        selected = settings.language == AppLanguage.ENGLISH,
-                        onClick = { viewModel.setLanguage(AppLanguage.ENGLISH) },
-                        label = { Text("English (LTR)", fontWeight = FontWeight.SemiBold) }
-                    )
-                }
-            }
-        }
-
-        // 3. Engine & Self-Repair
-        item {
-            NazzelCard {
-                Text(strings.engineSection, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-
                 EngineStatusRow("yt-dlp", engine.ytDlpVersion, engine.initialized)
                 EngineStatusRow("FFmpeg 7.1", if (engine.ffmpegAvailable) "Ready" else "Unavailable", engine.ffmpegAvailable)
                 EngineStatusRow("FFprobe", if (engine.ffprobeAvailable) "Ready" else "Unavailable", engine.ffprobeAvailable)
                 EngineStatusRow("aria2c", if (engine.aria2cAvailable) "Ready" else "Optional", engine.aria2cAvailable)
 
                 SettingsToggleRow(
-                    label = if (settings.language == AppLanguage.ARABIC) "قناة Nightly (أحدث إصلاحات تيك توك ويوتيوب)" else "Nightly Channel (fastest TikTok/YouTube fixes)",
+                    label = if (isAr) "قناة Nightly (أحدث إصلاحات تيك توك ويوتيوب)" else "Nightly Channel (fastest TikTok/YouTube fixes)",
                     checked = settings.useNightlyChannel,
                     onCheckedChange = viewModel::setUseNightlyChannel
                 )
@@ -159,8 +149,8 @@ fun SettingsScreen(
                     Button(
                         onClick = { viewModel.updateYtDlpEngine() },
                         enabled = !engine.updatingYtDlp && !engine.initializing,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
                     ) {
                         if (engine.updatingYtDlp) {
@@ -176,7 +166,8 @@ fun SettingsScreen(
 
                     OutlinedButton(
                         onClick = { viewModel.reinitializeEngine() },
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -184,40 +175,21 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Default Automation Options
+        // 3. Default Download Options
         item {
+            SectionLabel(if (isAr) "خيارات التحميل الافتراضية" else "DEFAULT DOWNLOAD OPTIONS")
+            Spacer(Modifier.height(6.dp))
             NazzelCard {
-                Text(strings.defaultsSection, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 SettingsToggleRow(strings.sponsorBlock, settings.sponsorBlock, viewModel::setDefaultSponsorBlock)
                 SettingsToggleRow(strings.embedSubtitles, settings.embedSubtitles, viewModel::setDefaultEmbedSubs)
                 SettingsToggleRow(strings.useAria2c, settings.useAria2c, viewModel::setDefaultAria2c)
             }
         }
 
-        // 5. Optional Cookies
+        // 4. Storage & Cache Cleanup
         item {
-            NazzelCard {
-                Text(strings.cookiesSection, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                OutlinedTextField(
-                    value = cookiesDraft,
-                    onValueChange = { cookiesDraft = it },
-                    placeholder = { Text(strings.cookiesHint, fontSize = 12.sp, color = colors.muted) },
-                    minLines = 3,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedButton(
-                    onClick = { viewModel.saveCookies(cookiesDraft) },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(strings.saveCookiesBtn, fontSize = 12.sp)
-                }
-            }
-        }
-
-        // 6. Storage & Cache Cleanup
-        item {
+            SectionLabel(if (isAr) "التخزين" else "STORAGE")
+            Spacer(Modifier.height(6.dp))
             var cacheLabel by remember { mutableStateOf(viewModel.getCacheSizeText()) }
             NazzelCard {
                 Row(
@@ -225,18 +197,16 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            if (settings.language == AppLanguage.ARABIC) "التخزين والملفات المؤقتة" else "Storage & Temp Cache",
+                            if (isAr) "الملفات المؤقتة ($cacheLabel)" else "Temp Cache ($cacheLabel)",
                             color = colors.text,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
-                        Text(
-                            if (settings.language == AppLanguage.ARABIC) "الملفات المؤقتة: $cacheLabel · الحفظ في Downloads/Nazzel" else "Temp cache: $cacheLabel · Saved in Downloads/Nazzel",
-                            color = colors.muted,
-                            fontSize = 11.sp
-                        )
+                        LtrBox {
+                            Text("Downloads/Nazzel", color = colors.muted, fontSize = 11.sp)
+                        }
                     }
                     OutlinedButton(
                         onClick = {
@@ -244,18 +214,15 @@ fun SettingsScreen(
                             cacheLabel = viewModel.getCacheSizeText()
                         },
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
                     ) {
-                        Text(
-                            if (settings.language == AppLanguage.ARABIC) "تنظيف" else "Clean",
-                            fontSize = 12.sp
-                        )
+                        Text(if (isAr) "تنظيف" else "Clean", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
 
-        // 7. About
+        // 5. About (Zero telemetry, zero ads, zero account login required)
         item {
             NazzelCard {
                 Row(
@@ -270,12 +237,24 @@ fun SettingsScreen(
                         backgroundColor = colors.accentSoft
                     )
                 }
-                Text(strings.aboutDesc, color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text(strings.aboutDesc, color = colors.muted, fontSize = 12.sp, lineHeight = 19.sp)
             }
         }
 
-        item { Spacer(Modifier.height(16.dp)) }
+        item { Spacer(Modifier.height(14.dp)) }
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    val colors = LocalNazzelColors.current
+    Text(
+        text = text,
+        color = colors.muted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
 }
 
 @Composable
@@ -290,8 +269,7 @@ private fun ThemeOptionCard(
 ) {
     val colors = LocalNazzelColors.current
     Surface(
-        modifier = modifier
-            .bounceClick(onClick = onClick),
+        modifier = modifier.bounceClick(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = colors.inputBg,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.accent else colors.border)
@@ -300,7 +278,7 @@ private fun ThemeOptionCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(40.dp)
+                    .height(38.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(bgPreview)
                     .border(1.dp, colors.border, RoundedCornerShape(8.dp))
@@ -309,7 +287,7 @@ private fun ThemeOptionCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.65f)
-                        .height(12.dp)
+                        .height(11.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(surfacePreview)
                         .align(Alignment.TopStart)
@@ -335,7 +313,7 @@ private fun ThemeOptionCard(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -351,13 +329,15 @@ private fun EngineStatusRow(label: String, value: String, ok: Boolean) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = colors.text2, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        Text(
-            value,
-            color = if (ok) colors.success else colors.muted,
-            fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold
-        )
+        LtrBox {
+            Text(
+                value,
+                color = if (ok) colors.success else colors.muted,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 

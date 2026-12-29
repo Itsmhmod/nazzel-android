@@ -66,4 +66,30 @@ class StorageHelperTest {
         val arabic = "وَبَشِّرِ الصَّابِرِينَ | تلاوة خاشعة"
         assertEquals("وَبَشِّرِ الصَّابِرِينَ _ تلاوة خاشعة", StorageHelper.sanitizeFileName(arabic))
     }
+
+    @Test
+    fun friendlyErrorMapperHandlesFacebookAndInstagramStories() {
+        val fb = FriendlyErrorMapper.map(
+            "ERROR: Unsupported URL: https://www.facebook.com/login.php?next=https%3A%2F%2Fwww.facebook.com%2Fstories%2F123",
+            com.itsmhmod.nazzel.data.AppLanguage.ARABIC
+        )
+        assertEquals("محتوى خاص أو ستوري محمي", fb.title)
+        assertEquals(ErrorActionType.NONE, fb.actionType)
+
+        val ig = FriendlyErrorMapper.map(
+            "ERROR: [instagram:story] 4062286350638517835: You need to log in to access this content.",
+            com.itsmhmod.nazzel.data.AppLanguage.ENGLISH
+        )
+        assertEquals("Private or Login-Protected Content", ig.title)
+    }
+
+    @Test
+    fun friendlyErrorMapperOffersEngineUpdateForTikTokBlock() {
+        val tt = FriendlyErrorMapper.map(
+            "ERROR: [TikTok] 7695822097024666881: Unable to extract webpage video data",
+            com.itsmhmod.nazzel.data.AppLanguage.ARABIC
+        )
+        assertEquals("تيك توك يرفض الطلب مؤقتًا", tt.title)
+        assertEquals(ErrorActionType.UPDATE_ENGINE, tt.actionType)
+    }
 }
