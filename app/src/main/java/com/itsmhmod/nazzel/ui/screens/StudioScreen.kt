@@ -1,12 +1,12 @@
 package com.itsmhmod.nazzel.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,13 +34,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Transform
@@ -51,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,12 +85,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.itsmhmod.nazzel.data.AppLanguage
 import com.itsmhmod.nazzel.data.StudioOperation
+import com.itsmhmod.nazzel.engine.FriendlyErrorMapper
 import com.itsmhmod.nazzel.engine.SavedPublicFile
 import com.itsmhmod.nazzel.engine.StorageHelper
 import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.StudioUiState
+import com.itsmhmod.nazzel.ui.components.FriendlyErrorBanner
+import com.itsmhmod.nazzel.ui.components.GradientProgressBar
 import com.itsmhmod.nazzel.ui.components.LtrBox
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.StatusPill
@@ -110,31 +123,31 @@ fun StudioScreen(
 ) {
     val colors = LocalNazzelColors.current
     val studio by viewModel.studioState.collectAsState()
+    val isAr = language == AppLanguage.ARABIC
     var activeTool by rememberSaveable { mutableStateOf<ActiveStudioTool?>(null) }
 
+    val offlineBadge = if (isAr) "بدون إنترنت" else "100% Offline"
+    val onlineBadge = if (isAr) "أونلاين" else "Online"
     val tiles = listOf(
-        StudioTileSpec(ActiveStudioTool.CONVERTER, strings.toolConverter, strings.toolConverterDesc, "100% Offline", Icons.Rounded.Transform, Color(0xFFF59E0B)),
-        StudioTileSpec(ActiveStudioTool.MERGER, strings.toolMerger, strings.toolMergerDesc, "100% Offline", Icons.Rounded.Merge, Color(0xFF10B981)),
-        StudioTileSpec(ActiveStudioTool.PLAYLIST_CALC, strings.toolPlaylistCalc, strings.toolPlaylistCalcDesc, "Online", Icons.Rounded.Calculate, Color(0xFF38BDF8)),
-        StudioTileSpec(ActiveStudioTool.TRANSCRIPT, strings.toolTranscript, strings.toolTranscriptDesc, "SRT / TXT", Icons.Rounded.Description, Color(0xFFA855F7)),
-        StudioTileSpec(ActiveStudioTool.COVER, strings.toolCover, strings.toolCoverDesc, "HD Art", Icons.Rounded.Image, Color(0xFFF43F5E)),
-        StudioTileSpec(ActiveStudioTool.FFPROBE, strings.toolProbe, strings.toolProbeDesc, "100% Offline", Icons.Rounded.Info, Color(0xFF6366F1))
+        StudioTileSpec(ActiveStudioTool.CONVERTER, strings.toolConverter, strings.toolConverterDesc, offlineBadge, Icons.Rounded.Transform, Color(0xFFF59E0B)),
+        StudioTileSpec(ActiveStudioTool.MERGER, strings.toolMerger, strings.toolMergerDesc, offlineBadge, Icons.Rounded.Merge, Color(0xFF10B981)),
+        StudioTileSpec(ActiveStudioTool.PLAYLIST_CALC, strings.toolPlaylistCalc, strings.toolPlaylistCalcDesc, onlineBadge, Icons.Rounded.Calculate, Color(0xFF38BDF8)),
+        StudioTileSpec(ActiveStudioTool.TRANSCRIPT, strings.toolTranscript, strings.toolTranscriptDesc, if (isAr) "نص / ترجمة" else "TXT / SRT", Icons.Rounded.Description, Color(0xFFA855F7)),
+        StudioTileSpec(ActiveStudioTool.COVER, strings.toolCover, strings.toolCoverDesc, if (isAr) "صورة HD" else "HD Cover", Icons.Rounded.Image, Color(0xFFF43F5E)),
+        StudioTileSpec(ActiveStudioTool.FFPROBE, strings.toolProbe, strings.toolProbeDesc, offlineBadge, Icons.Rounded.Info, Color(0xFF6366F1))
     )
 
     AnimatedContent(
         targetState = activeTool,
-        transitionSpec = {
-            (fadeIn(tween(220)) + scaleIn(initialScale = 0.97f, animationSpec = tween(220)))
-                .togetherWith(fadeOut(tween(150)))
-        },
-        label = "studioToolTransition"
+        transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(120))) },
+        label = "studioNav"
     ) { currentTool ->
         if (currentTool == null) {
-            androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val columns = when {
-                    maxWidth < 340.dp -> 1
-                    maxWidth < 700.dp -> 2
-                    else -> 3
+                    maxWidth >= 680.dp -> 3
+                    maxWidth >= 320.dp -> 2
+                    else -> 1
                 }
                 val rows = tiles.chunked(columns)
 
@@ -145,7 +158,7 @@ fun StudioScreen(
                 ) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(strings.studioTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                            Text(strings.studioTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                             Text(strings.studioSubtitle, color = colors.muted, fontSize = 12.sp)
                         }
                     }
@@ -178,7 +191,7 @@ fun StudioScreen(
                 }
             }
         } else {
-            androidx.activity.compose.BackHandler(enabled = true) {
+            BackHandler(enabled = true) {
                 activeTool = null
             }
 
@@ -211,11 +224,11 @@ fun StudioScreen(
                 item {
                     when (currentTool) {
                         ActiveStudioTool.CONVERTER -> ConverterToolPanel(viewModel, studio, strings, language)
-                        ActiveStudioTool.MERGER -> MergerToolPanel(viewModel, studio, strings)
-                        ActiveStudioTool.PLAYLIST_CALC -> PlaylistCalcToolPanel(viewModel, studio, strings)
-                        ActiveStudioTool.TRANSCRIPT -> TranscriptToolPanel(viewModel, studio, strings)
-                        ActiveStudioTool.COVER -> CoverGrabberToolPanel(viewModel, studio, strings)
-                        ActiveStudioTool.FFPROBE -> FfprobeToolPanel(viewModel, studio, strings)
+                        ActiveStudioTool.MERGER -> MergerToolPanel(viewModel, studio, strings, isAr)
+                        ActiveStudioTool.PLAYLIST_CALC -> PlaylistCalcToolPanel(viewModel, studio, strings, isAr)
+                        ActiveStudioTool.TRANSCRIPT -> TranscriptToolPanel(viewModel, studio, strings, isAr)
+                        ActiveStudioTool.COVER -> CoverGrabberToolPanel(viewModel, studio, strings, isAr)
+                        ActiveStudioTool.FFPROBE -> FfprobeToolPanel(viewModel, studio, strings, isAr)
                     }
                 }
 
@@ -233,12 +246,14 @@ fun StudioScreen(
                                     }
                                 }
                                 if (studio.progress in 0.01f..1f) {
-                                    Text(
-                                        "${(studio.progress * 100).toInt()}%",
-                                        color = colors.accent,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
+                                    LtrBox {
+                                        Text(
+                                            "${(studio.progress * 100).toInt()}%",
+                                            color = colors.accent,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
                                 }
                                 OutlinedButton(
                                     onClick = { viewModel.cancelStudioOperation() },
@@ -249,33 +264,20 @@ fun StudioScreen(
                                     Text(strings.cancel, color = colors.danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
-                            if (studio.progress in 0.01f..1f) {
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    progress = { studio.progress },
-                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-                                    color = colors.accent,
-                                    trackColor = colors.surface2
-                                )
-                            } else {
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-                                    color = colors.accent,
-                                    trackColor = colors.surface2
-                                )
-                            }
+                            GradientProgressBar(
+                                progress = if (studio.progress in 0.01f..1f) studio.progress else 0f
+                            )
                         }
                     }
                 }
 
                 if (studio.error != null) {
                     item {
-                        val friendly = com.itsmhmod.nazzel.engine.FriendlyErrorMapper.map(studio.error, language)
-                        com.itsmhmod.nazzel.ui.components.FriendlyErrorBanner(
+                        val friendly = FriendlyErrorMapper.map(studio.error, language)
+                        FriendlyErrorBanner(
                             error = friendly,
-                            isArabic = language == AppLanguage.ARABIC,
-                            onAction = if (friendly.actionType == com.itsmhmod.nazzel.engine.ErrorActionType.UPDATE_ENGINE) {
-                                { viewModel.updateYtDlpEngine() }
-                            } else null
+                            isArabic = isAr,
+                            onAction = null
                         )
                     }
                 }
@@ -285,8 +287,13 @@ fun StudioScreen(
                         SavedOutputBanner(
                             saved = studio.lastSavedFile!!,
                             originalBytes = studio.lastOriginalBytes,
-                            isArabic = language == AppLanguage.ARABIC,
-                            strings = strings
+                            isArabic = isAr,
+                            strings = strings,
+                            onMissingFile = {
+                                viewModel.showToast(
+                                    if (isAr) "الملف لم يعد موجودًا على جهازك" else "File is no longer on your device"
+                                )
+                            }
                         )
                     }
                 }
@@ -294,6 +301,79 @@ fun StudioScreen(
                 item { Spacer(Modifier.height(16.dp)) }
             }
         }
+    }
+}
+
+@Composable
+private fun StudioUrlField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    pasteLabel: String
+) {
+    val colors = LocalNazzelColors.current
+    val clipboard = LocalClipboardManager.current
+    LtrBox(modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = {
+                Text(
+                    placeholder,
+                    fontSize = 12.sp,
+                    color = colors.muted.copy(alpha = 0.75f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = colors.inputBg,
+                unfocusedContainerColor = colors.inputBg,
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.borderStrong,
+                focusedTextColor = colors.text,
+                unfocusedTextColor = colors.text
+            ),
+            leadingIcon = {
+                Icon(
+                    Icons.Rounded.Link,
+                    contentDescription = null,
+                    tint = if (value.isNotBlank()) colors.accent else colors.muted,
+                    modifier = Modifier.size(18.dp)
+                )
+            },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
+                    if (value.isNotEmpty()) {
+                        IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.Clear, contentDescription = null, tint = colors.muted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .bounceClick {
+                                val txt = clipboard.getText()?.text?.trim().orEmpty()
+                                if (txt.isNotBlank()) onValueChange(txt)
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.accentSoft
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = colors.accent, modifier = Modifier.size(13.dp))
+                            Text(pasteLabel, color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -310,9 +390,10 @@ private fun StudioGridTile(
     val colors = LocalNazzelColors.current
     Surface(
         modifier = modifier
+            .heightIn(min = 178.dp)
             .bounceClick(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
-        color = colors.surface.copy(alpha = 0.94f),
+        color = colors.surface.copy(alpha = 0.96f),
         border = BorderStroke(
             1.dp,
             Brush.verticalGradient(
@@ -321,7 +402,10 @@ private fun StudioGridTile(
         )
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 178.dp)
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
@@ -352,6 +436,7 @@ private fun StudioGridTile(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(Modifier.weight(1f))
             StatusPill(
                 text = badge,
                 dotColor = tileAccent,
@@ -366,7 +451,8 @@ private fun SavedOutputBanner(
     saved: SavedPublicFile,
     originalBytes: Long,
     isArabic: Boolean,
-    strings: Strings
+    strings: Strings,
+    onMissingFile: () -> Unit
 ) {
     val colors = LocalNazzelColors.current
     val context = LocalContext.current
@@ -394,15 +480,21 @@ private fun SavedOutputBanner(
                     fontSize = 13.sp
                 )
             }
-            Text(
-                "${strings.outputSavedTo}: ${saved.displayPath} (${StorageHelper.formatBytes(saved.fileSizeBytes)})",
-                color = colors.text2,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp
-            )
+            LtrBox {
+                Text(
+                    "${saved.displayPath} (${StorageHelper.formatBytes(saved.fileSizeBytes)})",
+                    color = colors.text2,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.sp
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = { StorageHelper.openMediaUri(context, saved.uriString, saved.mimeType) },
+                    onClick = {
+                        if (!StorageHelper.openMediaUri(context, saved.uriString, saved.mimeType)) {
+                            onMissingFile()
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -411,7 +503,11 @@ private fun SavedOutputBanner(
                     Text(strings.openFile, fontSize = 12.sp)
                 }
                 OutlinedButton(
-                    onClick = { StorageHelper.shareMediaUri(context, saved.uriString, saved.mimeType, saved.fileName) },
+                    onClick = {
+                        if (!StorageHelper.shareMediaUri(context, saved.uriString, saved.mimeType, saved.fileName)) {
+                            onMissingFile()
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -432,13 +528,14 @@ private fun ConverterToolPanel(
     language: AppLanguage
 ) {
     val colors = LocalNazzelColors.current
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val isAr = language == AppLanguage.ARABIC
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.pickConverterFile(uri)
     }
 
     NazzelCard(elevated = true) {
         OutlinedButton(
-            onClick = { filePicker.launch("*/*") },
+            onClick = { filePicker.launch(arrayOf("video/*", "audio/*")) },
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
@@ -463,7 +560,7 @@ private fun ConverterToolPanel(
                 FilterChip(
                     selected = selected,
                     onClick = { viewModel.setConverterOperation(op) },
-                    label = { Text(if (language == AppLanguage.ARABIC) op.titleAr else op.titleEn, fontSize = 12.sp) },
+                    label = { Text(if (isAr) op.titleAr else op.titleEn, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = colors.accentSoft,
                         selectedLabelColor = colors.accent,
@@ -475,18 +572,26 @@ private fun ConverterToolPanel(
         }
 
         Text(
-            if (language == AppLanguage.ARABIC) studio.converterOperation.subtitleAr else studio.converterOperation.subtitleEn,
+            if (isAr) studio.converterOperation.subtitleAr else studio.converterOperation.subtitleEn,
             color = colors.muted,
             fontSize = 12.sp
         )
 
         if (studio.converterOperation == StudioOperation.TARGET_SIZE) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("8" to "Discord 8MB", "16" to "WhatsApp 16MB", "25" to "Email 25MB").forEach { (mb, label) ->
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "8" to (if (isAr) "ديسكورد 8MB" else "Discord 8MB"),
+                    "16" to (if (isAr) "واتساب 16MB" else "WhatsApp 16MB"),
+                    "25" to (if (isAr) "إيميل 25MB" else "Email 25MB"),
+                    "50" to (if (isAr) "تيليجرام 50MB" else "Telegram 50MB")
+                ).forEach { (mb, label) ->
                     FilterChip(
                         selected = studio.targetMbInput == mb,
                         onClick = { viewModel.setTargetMb(mb) },
-                        label = { Text(label, fontSize = 11.sp) }
+                        label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -497,34 +602,41 @@ private fun ConverterToolPanel(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = studio.trimStartInput,
-                onValueChange = viewModel::setTrimStart,
-                label = { Text(strings.trimStartOptional, fontSize = 11.sp) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
-            )
-            OutlinedTextField(
-                value = studio.trimEndInput,
-                onValueChange = viewModel::setTrimEnd,
-                label = { Text(strings.trimEndOptional, fontSize = 11.sp) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
-            )
+        Text(
+            if (isAr) "قص المدة (اختياري — اتركه فارغًا لمعالجة الفيديو كاملًا)" else "Trim Range (optional — leave blank for full file)",
+            color = colors.muted,
+            fontSize = 11.sp
+        )
+        LtrBox(modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = studio.trimStartInput,
+                    onValueChange = viewModel::setTrimStart,
+                    label = { Text(if (isAr) "من (00:10)" else "Start (00:10)", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                OutlinedTextField(
+                    value = studio.trimEndInput,
+                    onValueChange = viewModel::setTrimEnd,
+                    label = { Text(if (isAr) "إلى (01:30)" else "End (01:30)", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
         }
 
         Button(
             onClick = { viewModel.runFfmpegConverter() },
             enabled = studio.converterUri != null && !studio.busy,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
         ) {
             Text(strings.runTool, fontWeight = FontWeight.Bold)
@@ -536,36 +648,68 @@ private fun ConverterToolPanel(
 private fun MergerToolPanel(
     viewModel: NazzelViewModel,
     studio: StudioUiState,
-    strings: Strings
+    strings: Strings,
+    isAr: Boolean
 ) {
     val colors = LocalNazzelColors.current
-    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isNotEmpty()) viewModel.pickMergeFiles(uris)
+    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) viewModel.appendMergeFiles(uris)
     }
 
     NazzelCard(elevated = true) {
         OutlinedButton(
-            onClick = { multiPicker.launch("video/*") },
+            onClick = { multiPicker.launch(arrayOf("video/*")) },
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = colors.accent)
+            Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.accent)
             Spacer(Modifier.width(8.dp))
-            Text(strings.pickVideosToMerge, fontSize = 13.sp)
+            Text(
+                if (studio.mergeUris.isEmpty()) strings.pickVideosToMerge
+                else (if (isAr) "إضافة فيديوهات أخرى" else "Add more videos"),
+                fontSize = 13.sp
+            )
         }
 
         if (studio.mergeNames.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(colors.inputBg)
-                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                    .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 studio.mergeNames.forEachIndexed { idx, name ->
-                    Text("${idx + 1}. $name", color = colors.text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("${idx + 1}.", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            name,
+                            color = colors.text2,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (idx > 0) {
+                            IconButton(onClick = { viewModel.moveMergeFile(idx, idx - 1) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = colors.muted, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                        if (idx < studio.mergeNames.lastIndex) {
+                            IconButton(onClick = { viewModel.moveMergeFile(idx, idx + 1) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = null, tint = colors.muted, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                        IconButton(onClick = { viewModel.removeMergeFile(idx) }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.Clear, contentDescription = null, tint = colors.danger, modifier = Modifier.size(15.dp))
+                        }
+                    }
                 }
             }
         }
@@ -573,11 +717,14 @@ private fun MergerToolPanel(
         Button(
             onClick = { viewModel.runLosslessMerge() },
             enabled = studio.mergeUris.size >= 2 && !studio.busy,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
         ) {
-            Text("${strings.runTool} (${studio.mergeUris.size})", fontWeight = FontWeight.Bold)
+            Text(
+                if (isAr) "دمج الفيديوهات (${studio.mergeUris.size})" else "Merge Videos (${studio.mergeUris.size})",
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -586,17 +733,16 @@ private fun MergerToolPanel(
 private fun PlaylistCalcToolPanel(
     viewModel: NazzelViewModel,
     studio: StudioUiState,
-    strings: Strings
+    strings: Strings,
+    isAr: Boolean
 ) {
     val colors = LocalNazzelColors.current
     NazzelCard(elevated = true) {
-        OutlinedTextField(
+        StudioUrlField(
             value = studio.calcUrl,
             onValueChange = viewModel::updateCalcUrl,
-            placeholder = { Text(strings.urlPlaceholder, fontSize = 12.sp, color = colors.muted) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp)
+            placeholder = "https://youtube.com/playlist?list=...",
+            pasteLabel = strings.pasteBtn
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -606,7 +752,7 @@ private fun PlaylistCalcToolPanel(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             )
             OutlinedTextField(
                 value = studio.calcTo,
@@ -615,23 +761,23 @@ private fun PlaylistCalcToolPanel(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             )
             OutlinedTextField(
                 value = studio.calcDailyMinutes,
                 onValueChange = viewModel::updateCalcDaily,
-                label = { Text("Min/day", fontSize = 11.sp) },
+                label = { Text(if (isAr) "دقيقة/يوم" else "Min/day", fontSize = 11.sp) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1.2f),
-                shape = RoundedCornerShape(10.dp)
+                modifier = Modifier.weight(1.25f),
+                shape = RoundedCornerShape(12.dp)
             )
         }
         Button(
             onClick = { viewModel.runPlaylistCalculator() },
             enabled = studio.calcUrl.isNotBlank() && !studio.busy,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
         ) {
             Text(strings.calculateBtn, fontWeight = FontWeight.Bold)
@@ -641,13 +787,18 @@ private fun PlaylistCalcToolPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(colors.inputBg)
-                    .border(1.dp, colors.borderStrong, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("${res.title} (${res.count} videos)", color = colors.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    "${res.title} (${res.count} ${strings.videosCount})",
+                    color = colors.text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
                 SpeedRow("1.0x", res.at1x)
                 SpeedRow("1.25x", res.at125x)
                 SpeedRow("1.5x", res.at15x)
@@ -655,7 +806,11 @@ private fun PlaylistCalcToolPanel(
                 SpeedRow("2.0x", res.at2x)
                 if (res.finishDays != null) {
                     Text(
-                        "Finish in ~${res.finishDays} days at ${studio.calcDailyMinutes} min/day",
+                        if (isAr) {
+                            "تُنهيها خلال ~${res.finishDays} يوم بمعدل ${studio.calcDailyMinutes} دقيقة يوميًا"
+                        } else {
+                            "Finish in ~${res.finishDays} days at ${studio.calcDailyMinutes} min/day"
+                        },
                         color = colors.accent,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
@@ -667,11 +822,13 @@ private fun PlaylistCalcToolPanel(
 }
 
 @Composable
-private fun SpeedRow(speed: String, duration: String) {
+private fun SpeedRow(label: String, value: String) {
     val colors = LocalNazzelColors.current
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(speed, color = colors.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        Text(duration, color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        Text(label, color = colors.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        LtrBox {
+            Text(value, color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
     }
 }
 
@@ -679,31 +836,61 @@ private fun SpeedRow(speed: String, duration: String) {
 private fun TranscriptToolPanel(
     viewModel: NazzelViewModel,
     studio: StudioUiState,
-    strings: Strings
+    strings: Strings,
+    isAr: Boolean
 ) {
     val colors = LocalNazzelColors.current
     val clipboard = LocalClipboardManager.current
 
     NazzelCard(elevated = true) {
-        OutlinedTextField(
+        StudioUrlField(
             value = studio.transcriptUrl,
             onValueChange = viewModel::updateTranscriptUrl,
-            placeholder = { Text(strings.urlPlaceholder, fontSize = 12.sp, color = colors.muted) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp)
+            placeholder = "https://youtube.com/watch?v=...",
+            pasteLabel = strings.pasteBtn
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "ar,en" to (if (isAr) "تلقائي (عربي + إنجليزي)" else "Auto (AR + EN)"),
+                "ar" to (if (isAr) "عربي فقط" else "Arabic"),
+                "en" to (if (isAr) "إنجليزي فقط" else "English")
+            ).forEach { (code, label) ->
+                FilterChip(
+                    selected = studio.transcriptLang == code,
+                    onClick = { viewModel.updateTranscriptLang(code) },
+                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = colors.accentSoft,
+                        selectedLabelColor = colors.accent,
+                        containerColor = colors.inputBg,
+                        labelColor = colors.text2
+                    )
+                )
+            }
+        }
+
         Button(
             onClick = { viewModel.runTranscriptExtractor() },
             enabled = studio.transcriptUrl.isNotBlank() && !studio.busy,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
         ) {
             Text(strings.extractTranscriptBtn, fontWeight = FontWeight.Bold)
         }
 
         studio.transcriptResult?.let { res ->
+            val wordCount = res.cleanText.split(Regex("\\s+")).count { it.isNotBlank() }
+            Text(
+                if (isAr) "تم استخراج $wordCount كلمة" else "Extracted $wordCount words",
+                color = colors.success,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
@@ -711,23 +898,34 @@ private fun TranscriptToolPanel(
                         viewModel.showToast(strings.copiedToast)
                     },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(strings.copyTextBtn, fontSize = 11.sp)
+                    Text(strings.copyTextBtn, fontSize = 11.sp, maxLines = 1, softWrap = false)
                 }
-                OutlinedButton(onClick = { viewModel.saveTranscriptFile(asSrt = false) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
-                    Text(strings.saveTxtBtn, fontSize = 11.sp)
+                OutlinedButton(
+                    onClick = { viewModel.saveTranscriptFile(asSrt = false) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Text(strings.saveTxtBtn, fontSize = 11.sp, maxLines = 1, softWrap = false)
                 }
-                OutlinedButton(onClick = { viewModel.saveTranscriptFile(asSrt = true) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
-                    Text(strings.saveSrtBtn, fontSize = 11.sp)
+                OutlinedButton(
+                    onClick = { viewModel.saveTranscriptFile(asSrt = true) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Text(strings.saveSrtBtn, fontSize = 11.sp, maxLines = 1, softWrap = false)
                 }
             }
 
             Surface(
                 color = colors.inputBg,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -735,7 +933,7 @@ private fun TranscriptToolPanel(
                     res.cleanText.take(2500),
                     color = colors.text2,
                     fontSize = 12.sp,
-                    lineHeight = 19.sp,
+                    lineHeight = 20.sp,
                     modifier = Modifier.padding(12.dp)
                 )
             }
@@ -747,23 +945,23 @@ private fun TranscriptToolPanel(
 private fun CoverGrabberToolPanel(
     viewModel: NazzelViewModel,
     studio: StudioUiState,
-    strings: Strings
+    strings: Strings,
+    isAr: Boolean
 ) {
     val colors = LocalNazzelColors.current
+    val ctx = LocalContext.current
     NazzelCard(elevated = true) {
-        OutlinedTextField(
+        StudioUrlField(
             value = studio.coverUrlInput,
             onValueChange = viewModel::updateCoverUrlInput,
-            placeholder = { Text(strings.urlPlaceholder, fontSize = 12.sp, color = colors.muted) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp)
+            placeholder = "https://youtube.com/watch?v=...",
+            pasteLabel = strings.pasteBtn
         )
         Button(
             onClick = { viewModel.fetchHdCover() },
             enabled = studio.coverUrlInput.isNotBlank() && !studio.busy,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
         ) {
             Text(strings.fetchCoverBtn, fontWeight = FontWeight.Bold)
@@ -771,26 +969,29 @@ private fun CoverGrabberToolPanel(
 
         studio.coverImageUrl?.let { imgUrl ->
             AsyncImage(
-                model = imgUrl,
+                model = ImageRequest.Builder(ctx)
+                    .data(imgUrl)
+                    .crossfade(280)
+                    .build(),
                 contentDescription = studio.coverTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(colors.inputBg)
             )
             Text(studio.coverTitle, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Button(
                 onClick = { viewModel.saveHdCover() },
                 enabled = !studio.busy,
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.bg)
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(strings.saveCoverBtn, fontWeight = FontWeight.Bold)
+                Text(if (isAr) "حفظ الصورة في المعرض" else strings.saveCoverBtn, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -800,19 +1001,20 @@ private fun CoverGrabberToolPanel(
 private fun FfprobeToolPanel(
     viewModel: NazzelViewModel,
     studio: StudioUiState,
-    strings: Strings
+    strings: Strings,
+    isAr: Boolean
 ) {
     val colors = LocalNazzelColors.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.runFfprobeOnUri(uri)
     }
 
     NazzelCard(elevated = true) {
         Button(
-            onClick = { picker.launch("*/*") },
+            onClick = { picker.launch(arrayOf("video/*", "audio/*")) },
             enabled = !studio.busy,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
         ) {
             Icon(Icons.Rounded.FolderOpen, contentDescription = null)
@@ -824,27 +1026,35 @@ private fun FfprobeToolPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(colors.inputBg)
-                    .border(1.dp, colors.borderStrong, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(res.fileName, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                SpeedRow("Container", res.formatName)
-                SpeedRow("Duration", StorageHelper.formatDuration(res.durationSec))
-                SpeedRow("File Size", StorageHelper.formatBytes(res.sizeBytes))
-                res.bitRate?.let { SpeedRow("Bitrate", "${it / 1000} kbps") }
+                SpeedRow(if (isAr) "الصيغة" else "Format", res.formatName)
+                SpeedRow(if (isAr) "المدة" else "Duration", StorageHelper.formatDuration(res.durationSec))
+                SpeedRow(if (isAr) "الحجم" else "File Size", StorageHelper.formatBytes(res.sizeBytes))
+                res.bitRate?.let { SpeedRow(if (isAr) "معدل البيانات" else "Bitrate", "${it / 1000} kbps") }
 
                 Spacer(Modifier.height(4.dp))
                 res.streams.forEach { s ->
+                    val typeLabel = when (s.codecType.lowercase()) {
+                        "video" -> if (isAr) "فيديو" else "VIDEO"
+                        "audio" -> if (isAr) "صوت" else "AUDIO"
+                        "subtitle" -> if (isAr) "ترجمة" else "SUBTITLE"
+                        else -> s.codecType.uppercase()
+                    }
                     val detail = buildString {
-                        append("#${s.index} ${s.codecType.uppercase()} · ${s.codecName}")
-                        if (s.width != null && s.height != null) append(" · ${s.width}x${s.height}")
+                        append("$typeLabel · ${s.codecName.uppercase()}")
+                        if (s.width != null && s.height != null) append(" · ${s.width}×${s.height}")
                         if (s.sampleRate != null) append(" · ${s.sampleRate}Hz")
                         if (s.channels != null) append(" (${s.channels}ch)")
                     }
-                    Text(detail, color = colors.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    LtrBox {
+                        Text(detail, color = colors.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    }
                 }
             }
         }

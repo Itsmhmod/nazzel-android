@@ -699,6 +699,40 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         _studioState.update { it.copy(mergeUris = uris, mergeNames = names, error = null, lastSavedFile = null) }
     }
 
+    fun appendMergeFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val newNames = uris.map { StorageHelper.queryDisplayName(app, it) ?: "Video" }
+        _studioState.update {
+            it.copy(
+                mergeUris = it.mergeUris + uris,
+                mergeNames = it.mergeNames + newNames,
+                error = null,
+                lastSavedFile = null
+            )
+        }
+    }
+
+    fun removeMergeFile(index: Int) {
+        _studioState.update { st ->
+            if (index !in st.mergeUris.indices) return@update st
+            st.copy(
+                mergeUris = st.mergeUris.filterIndexed { i, _ -> i != index },
+                mergeNames = st.mergeNames.filterIndexed { i, _ -> i != index }
+            )
+        }
+    }
+
+    fun moveMergeFile(from: Int, to: Int) {
+        _studioState.update { st ->
+            if (from !in st.mergeUris.indices || to !in st.mergeUris.indices || from == to) return@update st
+            val u = st.mergeUris.toMutableList()
+            val n = st.mergeNames.toMutableList()
+            u.add(to, u.removeAt(from))
+            n.add(to, n.removeAt(from))
+            st.copy(mergeUris = u, mergeNames = n)
+        }
+    }
+
     fun runLosslessMerge() {
         val uris = _studioState.value.mergeUris
         if (uris.size < 2) return
@@ -759,6 +793,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
 
     // Tool 4: Transcript Extractor
     fun updateTranscriptUrl(v: String) = _studioState.update { it.copy(transcriptUrl = v) }
+    fun updateTranscriptLang(v: String) = _studioState.update { it.copy(transcriptLang = v) }
 
     fun runTranscriptExtractor() {
         val url = _studioState.value.transcriptUrl.trim()

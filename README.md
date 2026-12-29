@@ -1,68 +1,150 @@
 <div align="center">
+  <a href="https://github.com/Itsmhmod/nazzel-android">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg" />
+      <img alt="Nazzel Mobile — Native Android Media Downloader & Offline Video Studio" src="docs/assets/banner-dark.svg" width="100%" />
+    </picture>
+  </a>
 
-# Nazzel Mobile (نزّل) — Android
+  <br /><br />
 
-**Fast, Calm, Open-Source Media Downloader & Offline Video Studio for Android**  
-Native Kotlin + Jetpack Compose companion to **[Nazzel Desktop](https://github.com/Itsmhmod/nazzel)**.
+  <p>
+    <a href="https://github.com/Itsmhmod/nazzel-android/releases/latest">
+      <img src="docs/assets/badge-download.svg" alt="Download Android APK" height="30" />
+    </a>
+    &nbsp;
+    <a href="https://github.com/Itsmhmod/nazzel">
+      <img src="docs/assets/badge-desktop.svg" alt="Nazzel Desktop for PC & Mac" height="30" />
+    </a>
+    &nbsp;
+    <a href="https://github.com/Itsmhmod/nazzel-android/releases">
+      <img src="docs/assets/badge-license.svg" alt="MIT License" height="30" />
+    </a>
+    &nbsp;
+    <a href="https://github.com/Itsmhmod/nazzel-android/actions/workflows/build-apk.yml">
+      <img src="https://github.com/Itsmhmod/nazzel-android/actions/workflows/build-apk.yml/badge.svg?branch=main" alt="Build Status" height="26" />
+    </a>
+  </p>
 
-[![Latest Release](https://img.shields.io/github/v/release/Itsmhmod/nazzel-android?style=for-the-badge&color=38BDF8)](https://github.com/Itsmhmod/nazzel-android/releases/latest)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/Itsmhmod/nazzel-android/build-apk.yml?style=for-the-badge)](https://github.com/Itsmhmod/nazzel-android/actions)
-[![Android](https://img.shields.io/badge/Android-7.0%20--%2015-22C55E?style=for-the-badge)](https://github.com/Itsmhmod/nazzel-android/releases/latest)
-
+  <p>
+    <a href="#why-nazzel-mobile"><strong>Why Nazzel?</strong></a> &nbsp;·&nbsp;
+    <a href="#key-capabilities"><strong>Capabilities</strong></a> &nbsp;·&nbsp;
+    <a href="#media-tools-studio"><strong>Media Tools Studio</strong></a> &nbsp;·&nbsp;
+    <a href="#download"><strong>Download APK</strong></a> &nbsp;·&nbsp;
+    <a href="#build-from-source"><strong>Build</strong></a> &nbsp;·&nbsp;
+    <a href="#العربية"><strong>العربية</strong></a>
+  </p>
 </div>
 
 ---
 
-## Which APK Should I Download?
+## Why Nazzel Mobile?
 
-Head to the **[Releases Page](https://github.com/Itsmhmod/nazzel-android/releases/latest)** and pick the build for your phone:
+Most Android video downloaders are bloated with full-screen ads, trackers, watermarks, or shady web views that break on WhatsApp and fail on Arabic titles.
 
-| APK File | Best For | Size |
+**Nazzel Mobile** brings the calm, precision craft of **[Nazzel Desktop](https://github.com/Itsmhmod/nazzel)** to Android in a native **Kotlin + Jetpack Compose** app — with **zero ads, zero tracking, zero social login**, and automatic self-healing background updates.
+
+| Capability | **Nazzel Mobile** | Ad-Filled Downloaders | Online Web Converters |
+| :--- | :---: | :---: | :---: |
+| **4K / 2K / 1080p & Lossless FLAC / WAV** | **Yes** | Capped / Watermarked | 720p Cap & Slow |
+| **Floating Quick Share Overlay (1-Tap)** | **Yes** | Rare / Slow | No |
+| **WhatsApp & Instagram H.264 Compatibility** | **Default ON** | Broken AV1/VP9 | Inconsistent |
+| **Offline Video Studio (Target MB, Merge, GIF, Trim)** | **6 Built-in Tools** | Paid / Watermarked | Upload Limits & Privacy Risk |
+| **Batch Multi-URL Paste & 2x Parallel Queue** | **Yes** | Rarely | No |
+| **Full Arabic RTL (Cairo Font) + 3 Smooth Themes** | **Yes** | Broken RTL | No |
+| **Ads, Trackers, Paywalls & Forced Logins** | **Zero (Open Source)** | Everywhere | Everywhere |
+
+---
+
+## Key Capabilities
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Floating Quick Share Overlay</h3>
+      <p>Tap <strong>Share → Nazzel</strong> directly inside YouTube, TikTok (no watermark), Instagram, Facebook, or X. A translucent bottom sheet slides over your app so you can pick quality, trim a clip, and download in the background without ever leaving what you're watching.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>WhatsApp-Ready &amp; Instant Gallery</h3>
+      <p><strong>H.264 / AAC MP4 Compatibility Mode</strong> is enabled by default so every video plays smoothly in WhatsApp &amp; Instagram Stories. Files save directly to <code>Movies/Nazzel</code> and <code>Music/Nazzel</code> via Android MediaStore so they appear in your Gallery immediately.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Batch Multi-URL &amp; 2x Parallel Queue</h3>
+      <p>Paste multiple newline-separated links at once to queue them all in one tap. Download up to <strong>2 files simultaneously</strong> with live speed, ETA, auto-resume, storage pre-checks, and a floating <strong>Mini Live Bar</strong> while browsing other tabs.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Custom Filenames &amp; Smart Playlist Manager</h3>
+      <p>Edit the save filename before downloading and strip <code>#hashtags</code> in 1 tap. For playlists, filter by title, pick ranges (<code>From → To</code>), reverse order, and organize into numbered folders (<code>01 - Title</code>).</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Invisible Self-Healing Engine</h3>
+      <p>Zero technical jargon or manual setup. Nazzel automatically keeps its extractors fresh in the background, handles YouTube anti-bot checks and TikTok fallbacks silently, and protects Arabic/Unicode filenames from filesystem errors.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>120Hz Apple/Linear Craft &amp; Adaptive UI</h3>
+      <p>3 smoothly cross-fading themes (<strong>Obsidian Dark</strong>, <strong>Midnight Slate</strong>, <strong>Snow Light</strong>), bundled <strong>Cairo (Arabic RTL)</strong> &amp; <strong>Inter (English LTR)</strong> fonts, Material You Monochrome icon, Dynamic-Island-style toasts, and a Tablet/Landscape <code>NavigationRail</code>.</p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Media Tools Studio
+
+Six built-in utilities right inside Nazzel Mobile — no cloud uploads, no watermarks, **100% local processing on your phone** with background foreground-service support and 1-tap cancel.
+
+| Tool | What It Does | Runs |
 | :--- | :--- | :---: |
-| **`Nazzel-Mobile-v*-arm64-v8a.apk`** | **Recommended** — 95% of modern phones (Samsung Galaxy A/S/Z, Xiaomi, Oppo, Realme, Pixel, OnePlus) | ~65 MB |
-| **`Nazzel-Mobile-v*-armeabi-v7a.apk`** | Older or budget 32-bit Android phones | ~59 MB |
-| **`Nazzel-Mobile-v*-universal.apk`** | Works on any Android device, tablet, or emulator if unsure | ~204 MB |
-
-> All official releases (`v4.1.0+`) are signed with the same permanent `Nazzel Mobile` release certificate, so future updates install seamlessly right over your existing app.
-
----
-
-## Key Features
-
-- **1,000+ Supported Sites:** Download 4K / 2K / 1080p / 720p video or MP3 / M4A / FLAC / Opus / WAV audio from YouTube, TikTok (no watermark), Instagram, Facebook, X, SoundCloud, Vimeo, and more.
-- **Floating Quick Share Overlay:** Tap **Share → Nazzel** inside YouTube, TikTok, Instagram, or X to pick quality or trim a clip in a translucent bottom sheet without leaving your app.
-- **WhatsApp & Instagram Compatibility (H.264 MP4):** Enabled by default so downloaded videos play and share smoothly everywhere without black screens.
-- **Batch Multi-URL Paste & Parallel Queue:** Paste multiple links at once and download up to **2 files simultaneously** in the background with live progress, speed, ETA, and auto-resume.
-- **Custom Filename & 1-Tap `#Hashtag` Cleaner:** Rename messy social media captions before saving straight to `Movies/Nazzel` and `Music/Nazzel` (visible immediately in Gallery & WhatsApp).
-- **Online Clip Trim & Playlist Manager:** Download only a specific `start → end` segment, or manage full playlists with range selection, search, reverse order, and numbered folders.
-- **6 Built-in Offline Studio Tools:**
-  1. **Video Converter & Compressor** (Exact Target MB for WhatsApp/Discord, MP3, Smart Compress, MP4, GIF, Mute, 1.5x/2x Speed, Trim) — runs in the background with live progress & cancel support.
-  2. **Lossless Video Merger** — join 2+ clips into one MP4 with automatic compatibility fallback.
-  3. **Playlist Calculator** — total watch time at `1x–2x` + daily study finish date.
-  4. **Transcript Extractor** — clean copy-ready text + `.TXT` / `.SRT` export.
-  5. **HD Cover Grabber** — preview and save highest-resolution thumbnails.
-  6. **Media File Details** — inspect resolution, codecs, container, and bitrate 100% offline.
-- **120Hz Apple/Linear Craft:** 3 smoothly cross-fading themes (**Obsidian Dark**, **Midnight Slate**, **Snow Light**), bundled **Cairo (Arabic RTL)** & **Inter (English LTR)** fonts, Material You Monochrome icon, Dynamic-Island-style floating notifications, and adaptive tablet/landscape `NavigationRail`.
-- **Zero Ads, Zero Tracking, Zero Social Login:** Self-healing background updates keep extractors fresh automatically without bothering the user.
+| **Video Converter & Compressor** | Compress to **Exact Target MB** (`8 MB Discord`, `16 MB WhatsApp`, `25 MB Email`, `50 MB Telegram`, or custom MB), extract MP3, smart compress, convert to MP4, create GIFs, mute, speed (`1.5x` / `2.0x`), and trim clips. | **100% Offline** |
+| **Lossless Video Merger** | Pick clips from any folder, reorder (`↑`/`↓`), and join 2+ videos into one MP4 with automatic compatibility fallback. | **100% Offline** |
+| **Playlist Calculator** | Calculates total watch time across `1x`, `1.25x`, `1.5x`, `1.75x`, and `2x` speeds with custom range & daily study finish days. | Online |
+| **Transcript Extractor** | Choose language (`Auto AR+EN`, `Arabic`, `English`), view word count, copy clean text, or export `.TXT` & `.SRT`. | Online |
+| **HD Cover Grabber** | Fetch, preview, and save highest-resolution video thumbnails straight to your Gallery. | Online |
+| **Media File Details** | Inspect format, resolution, duration, bitrate, video/audio codecs, and channels offline. | **100% Offline** |
 
 ---
 
-## العربية — نزّل موبايل
+## Download
 
-تطبيق **نزّل** مفتوح المصدر لتحميل الفيديوهات والصوتيات بأعلى جودة مع استوديو مونتاج وضغط أوفلاين بالكامل على موبايلك — **بدون إعلانات، بدون تتبع، وبدون تسجيل دخول**:
+Head to the **[Latest Release](https://github.com/Itsmhmod/nazzel-android/releases/latest)** and pick the APK for your Android device (**Android 7.0 – Android 15**):
 
-- **مشاركة سريعة من جوا التطبيقات:** اعمل **مشاركة ← نزّل** من يوتيوب أو تيك توك (بدون علامة مائية) أو إنستجرام وحمّل فورًا في الخلفية.
-- **توافق واتساب وإنستجرام (H.264):** شغّال افتراضيًا عشان كل الفيديوهات تشتغل وتتبعت فورًا في المعرض وواتساب.
-- **تحميل جماعي وسريع:** الصق أكتر من رابط مع بعض وحمّل فيديوهين في نفس الوقت مع دعم استكمال التحميل.
-- **استوديو أوفلاين متكامل (6 أدوات):** ضغط الفيديو لحجم محدد (16MB واتساب / 8MB ديسكورد)، استخراج MP3، دمج الفيديوهات، قص، تسريع، إنشاء GIF، وحاسبة قوائم التشغيل.
-- **مناسب لكل أجهزة أندرويد (من أندرويد 7 لحد أندرويد 15):** اختار نسخة `arm64-v8a` لمعظم الموبايلات الحديثة من [صفحة الإصدارات](https://github.com/Itsmhmod/nazzel-android/releases/latest).
+| APK Build | Best For | Size |
+| :--- | :--- | :---: |
+| **`Nazzel-Mobile-v*-arm64-v8a.apk`** | **Recommended** — 95% of modern phones (Samsung Galaxy A/S/Z, Xiaomi, Oppo, Realme, Pixel, OnePlus) | **~55 MB** |
+| **`Nazzel-Mobile-v*-armeabi-v7a.apk`** | Older or budget 32-bit Android devices | **~48 MB** |
+| **`Nazzel-Mobile-v*-universal.apk`** | Universal build for any Android phone, tablet, or emulator if unsure | **~193 MB** |
+
+> All official releases (`v4.1.0+`) are signed with the same permanent `Nazzel Mobile` release certificate and include `SHA256SUMS.txt` verification. Future updates can be checked directly inside **Settings → Check for App Updates**.
 
 ---
 
 ## Build From Source
 
 ```bash
+git clone https://github.com/Itsmhmod/nazzel-android.git
+cd nazzel-android
 ./gradlew testReleaseUnitTest assembleRelease --no-daemon
 ```
 
-Signed multi-ABI APKs are generated under `app/build/outputs/apk/release/`.
+R8-minified, multi-ABI APKs are generated under `app/build/outputs/apk/release/`.
+
+---
+
+<div dir="rtl" align="right">
+
+## العربية
+
+**نزّل موبايل (Nazzel Mobile)** هو تطبيق أندرويد مفتوح المصدر لتحميل الفيديوهات والصوتيات بأعلى جودة مع استوديو مونتاج وضغط أوفلاين بالكامل — **بدون إعلانات، بدون تتبع، وبدون تسجيل دخول**.
+
+- **المشاركة السريعة من جوا التطبيقات:** اعمل **مشاركة ← نزّل** من يوتيوب أو تيك توك (بدون علامة مائية) أو إنستجرام أو فيسبوك أو X وحمّل فورًا في الخلفية من غير ما تطلع من التطبيق.
+- **جاهز لواتساب والمعرض فورًا:** وضع توافق **H.264 MP4** شغّال افتراضيًا عشان الفيديوهات تشتغل وتتبعت على واتساب وإنستجرام بدون شاشة سوداء، وبتتحفظ مباشرة في `Movies/Nazzel` و `Music/Nazzel`.
+- **تحميل جماعي وسريع:** الصق كذا رابط تحت بعض وحمّل **فيديوهين في نفس الوقت** مع دعم استكمال التحميل وفحص مساحة التخزين.
+- **6 أدوات أوفلاين في الاستوديو:** ضغط الفيديو لحجم محدد (واتساب 16MB / ديسكورد 8MB / تيليجرام 50MB)، استخراج MP3، دمج الفيديوهات مع ترتيبها، قص وتسريع وإنشاء GIF، حاسبة قوائم التشغيل، استخراج النصوص والترجمة، جالب الغلاف HD، ومعلومات الملفات.
+- **مناسب لكل أجهزة أندرويد (من أندرويد 7 لحد أندرويد 15):** حمّل نسخة **`arm64-v8a`** (حجمها ~55 MB بس) لمعظم الموبايلات الحديثة من [صفحة الإصدارات](https://github.com/Itsmhmod/nazzel-android/releases/latest).
+
+</div>
