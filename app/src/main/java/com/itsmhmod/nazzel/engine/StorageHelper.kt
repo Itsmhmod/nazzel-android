@@ -276,6 +276,31 @@ object StorageHelper {
         return before
     }
 
+    fun getAvailableStorageBytes(context: Context): Long {
+        return runCatching {
+            val stat = android.os.StatFs(context.cacheDir.absolutePath)
+            stat.availableBytes
+        }.getOrDefault(Long.MAX_VALUE)
+    }
+
+    /**
+     * Checks whether the device has enough free space to safely buffer + copy a media file.
+     * Requires at least 2x estimated file size + 50 MB buffer, or at least [minBufferBytes] when size is unknown.
+     */
+    fun hasEnoughSpaceForDownload(
+        availableBytes: Long,
+        estimatedFileBytes: Long? = null,
+        minBufferBytes: Long = 120L * 1024L * 1024L
+    ): Boolean {
+        if (availableBytes <= 0L) return false
+        val required = if (estimatedFileBytes != null && estimatedFileBytes > 0L) {
+            (estimatedFileBytes * 2L) + (50L * 1024L * 1024L)
+        } else {
+            minBufferBytes
+        }
+        return availableBytes >= required
+    }
+
     private fun uniqueFile(dir: File, name: String): File {
         var candidate = File(dir, name)
         if (!candidate.exists()) return candidate

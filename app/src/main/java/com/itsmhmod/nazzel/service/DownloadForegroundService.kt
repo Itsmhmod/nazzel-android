@@ -183,6 +183,77 @@ class DownloadForegroundService : Service() {
             }
         }
 
+        private const val STUDIO_NOTIFICATION_ID = 4403
+
+        @Volatile
+        private var studioActive: Boolean = false
+
+        private fun buildStudioNotification(
+            context: Context,
+            title: String,
+            subtitle: String,
+            progress: Int
+        ): Notification {
+            val openIntent = PendingIntent.getActivity(
+                context,
+                3,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            return NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+                .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setContentTitle(title)
+                .setContentText(subtitle)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setContentIntent(openIntent)
+                .apply {
+                    if (progress in 0..100) {
+                        setProgress(100, progress, false)
+                    } else {
+                        setProgress(0, 0, true)
+                    }
+                }
+                .build()
+        }
+
+        fun startStudio(context: Context, title: String, subtitle: String) {
+            runCatching {
+                studioActive = true
+                ensureChannels(context)
+                if (!isRunning) {
+                    start(context, title, subtitle)
+                } else {
+                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(STUDIO_NOTIFICATION_ID, buildStudioNotification(context, title, subtitle, -1))
+                }
+            }
+        }
+
+        fun updateStudioProgress(context: Context, title: String, subtitle: String, progress: Int) {
+            runCatching {
+                if (!studioActive) return
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (isRunning) {
+                    nm.notify(STUDIO_NOTIFICATION_ID, buildStudioNotification(context, title, subtitle, progress))
+                }
+            }
+        }
+
+        fun stopStudio(context: Context, hasActiveDownloads: Boolean) {
+            runCatching {
+                studioActive = false
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(STUDIO_NOTIFICATION_ID)
+                if (!hasActiveDownloads) {
+                    stop(context)
+                }
+            }
+        }
+
         fun notifyCompleted(context: Context, title: String, path: String) {
             runCatching {
                 ensureChannels(context)

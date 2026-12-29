@@ -137,4 +137,26 @@ class StorageHelperTest {
         assertEquals(false, AppUpdateChecker.isNewerVersion("v4.0.0", "4.0.0"))
         assertEquals(false, AppUpdateChecker.isNewerVersion("v3.9.9", "4.0.0"))
     }
+
+    @Test
+    fun hasEnoughSpaceForDownloadEnforcesBuffer() {
+        val mb = 1024L * 1024L
+        assertEquals(false, StorageHelper.hasEnoughSpaceForDownload(50 * mb))
+        assertEquals(true, StorageHelper.hasEnoughSpaceForDownload(200 * mb))
+        assertEquals(false, StorageHelper.hasEnoughSpaceForDownload(300 * mb, estimatedFileBytes = 200 * mb))
+        assertEquals(true, StorageHelper.hasEnoughSpaceForDownload(500 * mb, estimatedFileBytes = 200 * mb))
+    }
+
+    @Test
+    fun youtubeBotErrorAndStorageErrorAreDetected() {
+        assertEquals(true, YtDlpService.isYouTubeUrl("https://youtu.be/dQw4w9WgXcQ"))
+        assertEquals(true, YtDlpService.isYouTubeBotError("ERROR: Sign in to confirm you're not a bot"))
+        assertEquals(false, YtDlpService.isYouTubeBotError("ERROR: Video unavailable"))
+
+        val storageErr = FriendlyErrorMapper.map(
+            "ERROR: Insufficient storage space (available 45.0 MB)",
+            com.itsmhmod.nazzel.data.AppLanguage.ARABIC
+        )
+        assertEquals("مساحة التخزين غير كافية", storageErr.title)
+    }
 }

@@ -116,6 +116,19 @@ class YtDlpService(
         fun isTikTokUrl(url: String): Boolean =
             url.contains("tiktok.com", ignoreCase = true)
 
+        fun isYouTubeUrl(url: String): Boolean =
+            url.contains("youtube.com", ignoreCase = true) ||
+                url.contains("youtu.be", ignoreCase = true)
+
+        fun isYouTubeBotError(msg: String?): Boolean {
+            val lower = msg.orEmpty().lowercase()
+            return lower.contains("not a bot") ||
+                lower.contains("sign in to confirm") ||
+                lower.contains("po token") ||
+                lower.contains("http error 403") ||
+                lower.contains("nsig")
+        }
+
         private val URL_RE = Regex("https?://\\S+")
 
         fun extractUrls(rawText: String): List<String> {
@@ -175,7 +188,7 @@ class YtDlpService(
 
             val ytdlpCacheDir = File(appContext.cacheDir, "ytdlp_cache").apply { mkdirs() }
 
-            fun buildReq(tikTokFallback: Boolean): YoutubeDLRequest = YoutubeDLRequest(cleanUrl).apply {
+            fun buildReq(tikTokFallback: Boolean, ytClientFallback: Boolean): YoutubeDLRequest = YoutubeDLRequest(cleanUrl).apply {
                 addOption("--dump-single-json")
                 addOption("--flat-playlist")
                 addOption("--no-warnings")
@@ -186,21 +199,38 @@ class YtDlpService(
                 if (tikTokFallback) {
                     addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
                 }
+                if (ytClientFallback) {
+                    addOption("--extractor-args", "youtube:player_client=android_vr,tv,web")
+                }
                 prepareCookiesFile(cookiesContent)?.let {
                     addOption("--cookies", it.absolutePath)
                 }
             }
 
             val resp = try {
-                YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false))
+                YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false, ytClientFallback = false))
             } catch (firstErr: Exception) {
-                if (isTikTokUrl(cleanUrl)) {
+                if (isYouTubeUrl(cleanUrl) && isYouTubeBotError(firstErr.message)) {
                     try {
-                        YoutubeDL.getInstance().execute(buildReq(tikTokFallback = true))
+                        YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false, ytClientFallback = true))
+                    } catch (secondErr: Exception) {
+                        if (trySilentAutoHeal()) {
+                            try {
+                                YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false, ytClientFallback = true))
+                            } catch (thirdErr: Exception) {
+                                throw IllegalStateException(extractCleanError(thirdErr.message ?: secondErr.message))
+                            }
+                        } else {
+                            throw IllegalStateException(extractCleanError(secondErr.message ?: firstErr.message))
+                        }
+                    }
+                } else if (isTikTokUrl(cleanUrl)) {
+                    try {
+                        YoutubeDL.getInstance().execute(buildReq(tikTokFallback = true, ytClientFallback = false))
                     } catch (secondErr: Exception) {
                         if (shouldAutoHealError(secondErr.message) && trySilentAutoHeal()) {
                             try {
-                                YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false))
+                                YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false, ytClientFallback = false))
                             } catch (thirdErr: Exception) {
                                 throw IllegalStateException(extractCleanError(thirdErr.message ?: secondErr.message))
                             }
@@ -210,7 +240,7 @@ class YtDlpService(
                     }
                 } else if (shouldAutoHealError(firstErr.message) && trySilentAutoHeal()) {
                     try {
-                        YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false))
+                        YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false, ytClientFallback = false))
                     } catch (retryErr: Exception) {
                         throw IllegalStateException(extractCleanError(retryErr.message ?: firstErr.message))
                     }
@@ -421,7 +451,14 @@ class YtDlpService(
         onProgress: (ParsedProgress, String) -> Unit
     ): List<SavedPublicFile> = withContext(Dispatchers.IO) {
         if (!engineManager.initialize()) {
-            throw IllegalStateException("Media engine failed to initialize")
+            throw IllegalStateException("Media service failed to initialize")
+        }
+
+        val availBytes = StorageHelper.getAvailableStorageBytes(appContext)
+        if (!StorageHelper.hasEnoughSpaceForDownload(availBytes)) {
+            throw IllegalStateException(
+                "ERROR: Insufficient storage space (available ${StorageHelper.formatBytes(availBytes)})"
+            )
         }
 
         val workDir = File(appContext.cacheDir, "dl_$processId").apply {
@@ -436,12 +473,17 @@ class YtDlpService(
 
             val ytdlpCacheDir = File(appContext.cacheDir, "ytdlp_cache").apply { mkdirs() }
 
-            fun buildDownloadReq(tikTokFallback: Boolean, forceBestFormat: Boolean): YoutubeDLRequest =
+            fun buildDownloadReq(
+                tikTokFallback: Boolean,
+                ytClientFallback: Boolean,
+                forceBestFormat: Boolean
+            ): YoutubeDLRequest =
                 YoutubeDLRequest(config.url.trim()).apply {
                     addOption("--no-playlist")
                     addOption("--no-mtime")
                     addOption("--no-warnings")
                     addOption("--newline")
+                    addOption("--continue")
                     addOption("--concurrent-fragments", "4")
                     addOption("--retries", "3")
                     addOption("--fragment-retries", "3")
@@ -455,6 +497,9 @@ class YtDlpService(
 
                     if (tikTokFallback) {
                         addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
+                    }
+                    if (ytClientFallback) {
+                        addOption("--extractor-args", "youtube:player_client=android_vr,tv,web")
                     }
 
                     val specific = config.specificFormatId
@@ -527,36 +572,50 @@ class YtDlpService(
                     }
                 }
 
-            fun runAttempt(tikTokFallback: Boolean, forceBestFormat: Boolean) {
+            fun runAttempt(tikTokFallback: Boolean, ytClientFallback: Boolean, forceBestFormat: Boolean) {
                 workDir.listFiles()?.forEach { it.deleteRecursively() }
-                YoutubeDL.getInstance().execute(buildDownloadReq(tikTokFallback, forceBestFormat), processId) { progress, etaInSeconds, line ->
+                YoutubeDL.getInstance().execute(
+                    buildDownloadReq(tikTokFallback, ytClientFallback, forceBestFormat),
+                    processId
+                ) { progress, etaInSeconds, line ->
                     onProgress(parseProgressLine(progress, etaInSeconds, line), line)
                 }
             }
 
             try {
-                runAttempt(tikTokFallback = false, forceBestFormat = false)
+                runAttempt(tikTokFallback = false, ytClientFallback = false, forceBestFormat = false)
             } catch (firstErr: Exception) {
                 val msg = firstErr.message.orEmpty()
                 val lower = msg.lowercase()
                 when {
                     lower.contains("canceled") || lower.contains("cancelled") || lower.contains("destroyed") -> throw firstErr
                     lower.contains("requested format is not available") || lower.contains("no such format") -> {
-                        runAttempt(tikTokFallback = false, forceBestFormat = true)
+                        runAttempt(tikTokFallback = false, ytClientFallback = false, forceBestFormat = true)
+                    }
+                    isYouTubeUrl(config.url) && isYouTubeBotError(msg) -> {
+                        try {
+                            runAttempt(tikTokFallback = false, ytClientFallback = true, forceBestFormat = false)
+                        } catch (secondErr: Exception) {
+                            if (trySilentAutoHeal()) {
+                                runAttempt(tikTokFallback = false, ytClientFallback = true, forceBestFormat = false)
+                            } else {
+                                throw secondErr
+                            }
+                        }
                     }
                     isTikTokUrl(config.url) -> {
                         try {
-                            runAttempt(tikTokFallback = true, forceBestFormat = false)
+                            runAttempt(tikTokFallback = true, ytClientFallback = false, forceBestFormat = false)
                         } catch (secondErr: Exception) {
                             if (shouldAutoHealError(secondErr.message) && trySilentAutoHeal()) {
-                                runAttempt(tikTokFallback = false, forceBestFormat = false)
+                                runAttempt(tikTokFallback = false, ytClientFallback = false, forceBestFormat = false)
                             } else {
                                 throw secondErr
                             }
                         }
                     }
                     shouldAutoHealError(msg) && trySilentAutoHeal() -> {
-                        runAttempt(tikTokFallback = false, forceBestFormat = false)
+                        runAttempt(tikTokFallback = false, ytClientFallback = false, forceBestFormat = false)
                     }
                     else -> throw firstErr
                 }

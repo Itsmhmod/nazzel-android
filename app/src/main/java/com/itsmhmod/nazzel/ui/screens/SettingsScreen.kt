@@ -122,6 +122,10 @@ fun SettingsScreen(
 
         // 2. Default Download Options
         item {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val pm = remember(ctx) { ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager }
+            var ignoringBattery by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
+
             SectionLabel(if (isAr) "خيارات التحميل الافتراضية" else "DEFAULT DOWNLOAD OPTIONS")
             Spacer(Modifier.height(6.dp))
             NazzelCard {
@@ -137,6 +141,57 @@ fun SettingsScreen(
                     checked = settings.dataSaverOnCellular,
                     onCheckedChange = viewModel::setDataSaverOnCellular
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            if (isAr) "التحميل الطويل في الخلفية" else "Unrestricted Background Downloads",
+                            color = colors.text2,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            if (ignoringBattery) {
+                                if (isAr) "مفعّل ✓ — لن يتوقف التحميل عند قفل الشاشة" else "Enabled ✓ — downloads won't pause when screen locks"
+                            } else {
+                                if (isAr) "مستحسن لقوائم التشغيل والفيديوهات الطويلة" else "Recommended for large playlists & long videos"
+                            },
+                            color = if (ignoringBattery) colors.success else colors.muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    if (!ignoringBattery) {
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    ctx.startActivity(
+                                        android.content.Intent(
+                                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                            android.net.Uri.parse("package:${ctx.packageName}")
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }.onFailure {
+                                    runCatching {
+                                        ctx.startActivity(
+                                            android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                                ignoringBattery = pm.isIgnoringBatteryOptimizations(ctx.packageName)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(if (isAr) "تفعيل" else "Enable", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
 

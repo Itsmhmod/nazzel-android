@@ -616,11 +616,21 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     fun setTrimStart(v: String) = _studioState.update { it.copy(trimStartInput = v) }
     fun setTrimEnd(v: String) = _studioState.update { it.copy(trimEndInput = v) }
 
+    private fun hasActiveDownloads(): Boolean =
+        tasks.value.any {
+            it.status == com.itsmhmod.nazzel.data.DownloadStatus.QUEUED ||
+                it.status == com.itsmhmod.nazzel.data.DownloadStatus.DOWNLOADING ||
+                it.status == com.itsmhmod.nazzel.data.DownloadStatus.POST_PROCESSING
+        }
+
     fun runFfmpegConverter() {
         val st = _studioState.value
         val uri = st.converterUri ?: return
+        val opTitle = if (settings.value.language == AppLanguage.ARABIC) st.converterOperation.titleAr else st.converterOperation.titleEn
         viewModelScope.launch {
             _studioState.update { it.copy(busy = true, progress = -1f, error = null, lastSavedFile = null, lastOriginalBytes = 0L, statusText = "Processing...") }
+            com.itsmhmod.nazzel.service.DownloadForegroundService.startStudio(app, opTitle, st.converterFileName)
+            var lastNotifMs = 0L
             try {
                 val res = app.ffmpegStudioService.runOperation(
                     inputUri = uri,
@@ -630,6 +640,12 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     endTime = st.trimEndInput
                 ) { pct, status ->
                     _studioState.update { it.copy(progress = pct, statusText = status) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastNotifMs >= 600L) {
+                        lastNotifMs = now
+                        val pInt = if (pct >= 0f) (pct * 100f).toInt().coerceIn(0, 100) else -1
+                        com.itsmhmod.nazzel.service.DownloadForegroundService.updateStudioProgress(app, opTitle, status, pInt)
+                    }
                 }
                 app.queueCoordinator.recordSavedFileToHistory(
                     title = res.savedFile.fileName,
@@ -639,6 +655,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     saved = res.savedFile,
                     isStudio = true
                 )
+                com.itsmhmod.nazzel.service.DownloadForegroundService.notifyCompleted(app, res.savedFile.fileName, res.savedFile.displayPath)
                 _studioState.update {
                     it.copy(
                         busy = false,
@@ -649,7 +666,9 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, progress = -1f, error = e.message?.take(260) ?: "FFmpeg failed") }
+                _studioState.update { it.copy(busy = false, progress = -1f, error = e.message?.take(260) ?: "Processing failed") }
+            } finally {
+                com.itsmhmod.nazzel.service.DownloadForegroundService.stopStudio(app, hasActiveDownloads())
             }
         }
     }
@@ -663,8 +682,10 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     fun runLosslessMerge() {
         val uris = _studioState.value.mergeUris
         if (uris.size < 2) return
+        val title = if (settings.value.language == AppLanguage.ARABIC) "دمج الفيديوهات" else "Merging Videos"
         viewModelScope.launch {
             _studioState.update { it.copy(busy = true, error = null, lastSavedFile = null, statusText = "Merging...") }
+            com.itsmhmod.nazzel.service.DownloadForegroundService.startStudio(app, title, "${uris.size} files")
             try {
                 val saved = app.ffmpegStudioService.mergeVideos(uris) { status ->
                     _studioState.update { it.copy(statusText = status) }
@@ -677,9 +698,12 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     saved = saved,
                     isStudio = true
                 )
+                com.itsmhmod.nazzel.service.DownloadForegroundService.notifyCompleted(app, saved.fileName, saved.displayPath)
                 _studioState.update { it.copy(busy = false, lastSavedFile = saved, statusText = saved.displayPath) }
             } catch (e: Exception) {
                 _studioState.update { it.copy(busy = false, error = e.message?.take(260) ?: "Merge failed") }
+            } finally {
+                com.itsmhmod.nazzel.service.DownloadForegroundService.stopStudio(app, hasActiveDownloads())
             }
         }
     }

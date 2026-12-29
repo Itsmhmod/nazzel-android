@@ -129,7 +129,25 @@ object FriendlyErrorMapper {
             )
         }
 
-        // 7. Generic fallback with clean message
+        // 7. Insufficient storage space
+        if (lower.contains("insufficient storage") ||
+            lower.contains("no space left") ||
+            lower.contains("enospc") ||
+            lower.contains("errno 28")
+        ) {
+            return FriendlyError(
+                title = if (ar) "مساحة التخزين غير كافية" else "Not Enough Storage Space",
+                message = if (ar) {
+                    "المساحة الفارغة على جهازك غير كافية لحفظ هذا الملف. أفرغ بعض المساحة أو نظّف الملفات المؤقتة من الإعدادات ثم أعد المحاولة."
+                } else {
+                    "Your phone doesn't have enough free space for this file. Free up some storage or clean Temp Cache in Settings, then retry."
+                },
+                actionType = ErrorActionType.RETRY,
+                technicalDetails = clean
+            )
+        }
+
+        // 8. Generic fallback with clean message
         return FriendlyError(
             title = if (ar) "تعذر إكمال التحميل" else "Could Not Complete Download",
             message = if (ar) {
