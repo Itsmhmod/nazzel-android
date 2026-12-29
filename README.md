@@ -122,6 +122,14 @@ Head to the **[Latest Release](https://github.com/Itsmhmod/nazzel-android/releas
 
 > All official releases (`v4.1.0+`) are signed with the same permanent `Nazzel Mobile` release certificate and include `SHA256SUMS.txt` verification. Future updates can be checked directly inside **Settings → Check for App Updates**.
 
+### Auto-Updates with Obtainium
+
+Prefer Play-Store-style automatic background updates directly from GitHub Releases?
+
+- **[Install & Auto-Track Nazzel Mobile in Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Itsmhmod/nazzel-android)**
+
+<!-- Visual Tour Screenshots Slot: drop home.png, quick-share.png, studio.png, arabic-rtl.png into docs/assets/screenshots/ -->
+
 ---
 
 ## Build From Source
