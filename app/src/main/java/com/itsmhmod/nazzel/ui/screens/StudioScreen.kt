@@ -2,10 +2,15 @@ package com.itsmhmod.nazzel.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
@@ -34,7 +40,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Merge
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Transform
 import androidx.compose.material3.Button
@@ -57,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -77,6 +84,7 @@ import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.StudioUiState
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.StatusPill
+import com.itsmhmod.nazzel.ui.components.bounceClick
 import com.itsmhmod.nazzel.ui.i18n.Strings
 import com.itsmhmod.nazzel.ui.theme.LocalNazzelColors
 
@@ -94,157 +102,172 @@ fun StudioScreen(
     val studio by viewModel.studioState.collectAsState()
     var activeTool by rememberSaveable { mutableStateOf<ActiveStudioTool?>(null) }
 
-    if (activeTool == null) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(strings.studioTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text(strings.studioSubtitle, color = colors.muted, fontSize = 12.sp)
-                }
-            }
-
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioGridTile(
-                        title = strings.toolConverter,
-                        desc = strings.toolConverterDesc,
-                        badge = "100% Offline",
-                        icon = Icons.Rounded.Transform,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.CONVERTER }
-                    )
-                    StudioGridTile(
-                        title = strings.toolMerger,
-                        desc = strings.toolMergerDesc,
-                        badge = "100% Offline",
-                        icon = Icons.Rounded.Merge,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.MERGER }
-                    )
-                }
-            }
-
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioGridTile(
-                        title = strings.toolPlaylistCalc,
-                        desc = strings.toolPlaylistCalcDesc,
-                        badge = "yt-dlp",
-                        icon = Icons.Rounded.Calculate,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.PLAYLIST_CALC }
-                    )
-                    StudioGridTile(
-                        title = strings.toolTranscript,
-                        desc = strings.toolTranscriptDesc,
-                        badge = "SRT / TXT",
-                        icon = Icons.Rounded.Description,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.TRANSCRIPT }
-                    )
-                }
-            }
-
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioGridTile(
-                        title = strings.toolCover,
-                        desc = strings.toolCoverDesc,
-                        badge = "HD Art",
-                        icon = Icons.Rounded.Image,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.COVER }
-                    )
-                    StudioGridTile(
-                        title = strings.toolProbe,
-                        desc = strings.toolProbeDesc,
-                        badge = "100% Offline",
-                        icon = Icons.Rounded.Info,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.FFPROBE }
-                    )
-                }
-            }
-            item { Spacer(Modifier.height(16.dp)) }
-        }
-    } else {
-        val toolTitle = when (activeTool!!) {
-            ActiveStudioTool.CONVERTER -> strings.toolConverter
-            ActiveStudioTool.MERGER -> strings.toolMerger
-            ActiveStudioTool.PLAYLIST_CALC -> strings.toolPlaylistCalc
-            ActiveStudioTool.TRANSCRIPT -> strings.toolTranscript
-            ActiveStudioTool.COVER -> strings.toolCover
-            ActiveStudioTool.FFPROBE -> strings.toolProbe
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    IconButton(onClick = { activeTool = null }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = colors.text)
-                    }
-                    Text(toolTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                }
-            }
-
-            item {
-                when (activeTool!!) {
-                    ActiveStudioTool.CONVERTER -> ConverterToolPanel(viewModel, studio, strings, language)
-                    ActiveStudioTool.MERGER -> MergerToolPanel(viewModel, studio, strings)
-                    ActiveStudioTool.PLAYLIST_CALC -> PlaylistCalcToolPanel(viewModel, studio, strings)
-                    ActiveStudioTool.TRANSCRIPT -> TranscriptToolPanel(viewModel, studio, strings)
-                    ActiveStudioTool.COVER -> CoverGrabberToolPanel(viewModel, studio, strings)
-                    ActiveStudioTool.FFPROBE -> FfprobeToolPanel(viewModel, studio, strings)
-                }
-            }
-
-            if (studio.busy) {
+    AnimatedContent(
+        targetState = activeTool,
+        transitionSpec = {
+            (fadeIn(tween(220)) + scaleIn(initialScale = 0.97f, animationSpec = tween(220)))
+                .togetherWith(fadeOut(tween(150)))
+        },
+        label = "studioToolTransition"
+    ) { currentTool ->
+        if (currentTool == null) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 item {
-                    NazzelCard {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.accent)
-                            Column {
-                                Text(strings.processingOffline, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                if (studio.statusText.isNotBlank()) {
-                                    Text(studio.statusText, color = colors.muted, fontSize = 11.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(strings.studioTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                        Text(strings.studioSubtitle, color = colors.muted, fontSize = 12.sp)
+                    }
+                }
+
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StudioGridTile(
+                            title = strings.toolConverter,
+                            desc = strings.toolConverterDesc,
+                            badge = "100% Offline",
+                            icon = Icons.Rounded.Transform,
+                            tileAccent = Color(0xFFF59E0B),
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.CONVERTER }
+                        )
+                        StudioGridTile(
+                            title = strings.toolMerger,
+                            desc = strings.toolMergerDesc,
+                            badge = "100% Offline",
+                            icon = Icons.Rounded.Merge,
+                            tileAccent = Color(0xFF10B981),
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.MERGER }
+                        )
+                    }
+                }
+
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StudioGridTile(
+                            title = strings.toolPlaylistCalc,
+                            desc = strings.toolPlaylistCalcDesc,
+                            badge = "yt-dlp",
+                            icon = Icons.Rounded.Calculate,
+                            tileAccent = Color(0xFF38BDF8),
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.PLAYLIST_CALC }
+                        )
+                        StudioGridTile(
+                            title = strings.toolTranscript,
+                            desc = strings.toolTranscriptDesc,
+                            badge = "SRT / TXT",
+                            icon = Icons.Rounded.Description,
+                            tileAccent = Color(0xFFA855F7),
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.TRANSCRIPT }
+                        )
+                    }
+                }
+
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StudioGridTile(
+                            title = strings.toolCover,
+                            desc = strings.toolCoverDesc,
+                            badge = "HD Art",
+                            icon = Icons.Rounded.Image,
+                            tileAccent = Color(0xFFF43F5E),
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.COVER }
+                        )
+                        StudioGridTile(
+                            title = strings.toolProbe,
+                            desc = strings.toolProbeDesc,
+                            badge = "100% Offline",
+                            icon = Icons.Rounded.Info,
+                            tileAccent = Color(0xFF6366F1),
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.FFPROBE }
+                        )
+                    }
+                }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        } else {
+            val toolTitle = when (currentTool) {
+                ActiveStudioTool.CONVERTER -> strings.toolConverter
+                ActiveStudioTool.MERGER -> strings.toolMerger
+                ActiveStudioTool.PLAYLIST_CALC -> strings.toolPlaylistCalc
+                ActiveStudioTool.TRANSCRIPT -> strings.toolTranscript
+                ActiveStudioTool.COVER -> strings.toolCover
+                ActiveStudioTool.FFPROBE -> strings.toolProbe
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(onClick = { activeTool = null }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = colors.text)
+                        }
+                        Text(toolTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
+                }
+
+                item {
+                    when (currentTool) {
+                        ActiveStudioTool.CONVERTER -> ConverterToolPanel(viewModel, studio, strings, language)
+                        ActiveStudioTool.MERGER -> MergerToolPanel(viewModel, studio, strings)
+                        ActiveStudioTool.PLAYLIST_CALC -> PlaylistCalcToolPanel(viewModel, studio, strings)
+                        ActiveStudioTool.TRANSCRIPT -> TranscriptToolPanel(viewModel, studio, strings)
+                        ActiveStudioTool.COVER -> CoverGrabberToolPanel(viewModel, studio, strings)
+                        ActiveStudioTool.FFPROBE -> FfprobeToolPanel(viewModel, studio, strings)
+                    }
+                }
+
+                if (studio.busy) {
+                    item {
+                        NazzelCard(accentGlow = true) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.accent)
+                                Column {
+                                    Text(strings.processingOffline, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    if (studio.statusText.isNotBlank()) {
+                                        Text(studio.statusText, color = colors.muted, fontSize = 11.sp)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            if (studio.error != null) {
-                item {
-                    Surface(
-                        color = colors.dangerSoft,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(studio.error.orEmpty(), color = colors.danger, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                if (studio.error != null) {
+                    item {
+                        Surface(
+                            color = colors.dangerSoft,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(studio.error.orEmpty(), color = colors.danger, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                        }
                     }
                 }
-            }
 
-            if (studio.lastSavedFile != null) {
-                item {
-                    SavedOutputBanner(studio.lastSavedFile!!, strings)
+                if (studio.lastSavedFile != null) {
+                    item {
+                        SavedOutputBanner(studio.lastSavedFile!!, strings)
+                    }
                 }
-            }
 
-            item { Spacer(Modifier.height(16.dp)) }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
         }
     }
 }
@@ -255,21 +278,26 @@ private fun StudioGridTile(
     desc: String,
     badge: String,
     icon: ImageVector,
+    tileAccent: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val colors = LocalNazzelColors.current
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.border)
+            .bounceClick(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface.copy(alpha = 0.94f),
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                colors = listOf(tileAccent.copy(alpha = 0.42f), colors.border)
+            )
+        )
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -278,17 +306,18 @@ private fun StudioGridTile(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.accentSoft),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tileAccent.copy(alpha = 0.16f))
+                        .border(1.dp, tileAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                    Icon(icon, contentDescription = null, tint = tileAccent, modifier = Modifier.size(20.dp))
                 }
                 StatusPill(
                     text = badge,
-                    dotColor = if (badge.contains("Offline")) colors.success else colors.accent,
-                    backgroundColor = if (badge.contains("Offline")) colors.successSoft else colors.accentSoft
+                    dotColor = tileAccent,
+                    backgroundColor = tileAccent.copy(alpha = 0.13f)
                 )
             }
             Text(title, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -303,7 +332,7 @@ private fun SavedOutputBanner(saved: SavedPublicFile, strings: Strings) {
     val context = LocalContext.current
     Surface(
         color = colors.successSoft,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, colors.success.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -320,7 +349,7 @@ private fun SavedOutputBanner(saved: SavedPublicFile, strings: Strings) {
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(strings.openFile, fontSize = 12.sp)
                 }

@@ -177,7 +177,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                 _homeState.update {
                     it.copy(
                         analyzing = false,
-                        analyzeError = e.message?.take(220) ?: "Failed to analyze link"
+                        analyzeError = com.itsmhmod.nazzel.engine.YtDlpService.extractCleanError(e.message)
                     )
                 }
             }
@@ -305,6 +305,14 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
 
     // Settings actions
     fun setTheme(theme: AppTheme) = app.queueCoordinator.updateSettings { it.copy(theme = theme) }
+    fun cycleTheme() {
+        val next = when (settings.value.theme) {
+            AppTheme.OBSIDIAN -> AppTheme.MIDNIGHT
+            AppTheme.MIDNIGHT -> AppTheme.SNOW
+            AppTheme.SNOW -> AppTheme.OBSIDIAN
+        }
+        setTheme(next)
+    }
     fun setLanguage(lang: AppLanguage) = app.queueCoordinator.updateSettings { it.copy(language = lang) }
     fun setDefaultQuality(q: QualityPreset) {
         app.queueCoordinator.updateSettings { it.copy(defaultQuality = q) }
@@ -322,6 +330,9 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         app.queueCoordinator.updateSettings { it.copy(useAria2c = v) }
         _homeState.update { it.copy(useAria2c = v) }
     }
+    fun setUseNightlyChannel(v: Boolean) {
+        app.queueCoordinator.updateSettings { it.copy(useNightlyChannel = v) }
+    }
     fun saveCookies(cookies: String) {
         app.queueCoordinator.updateSettings { it.copy(cookiesContent = cookies.trim()) }
         showToast("Cookies saved")
@@ -329,7 +340,8 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateYtDlpEngine() {
         viewModelScope.launch {
-            val msg = app.engineManager.updateYtDlp()
+            val msg = app.engineManager.updateYtDlp(useNightly = settings.value.useNightlyChannel)
+            app.queueCoordinator.updateSettings { it.copy(lastYtDlpAutoUpdateMs = System.currentTimeMillis()) }
             showToast(msg)
         }
     }

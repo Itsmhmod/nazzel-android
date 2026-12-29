@@ -271,7 +271,7 @@ class DownloadQueueCoordinator(
                 updateTask(task.id) {
                     it.copy(
                         status = DownloadStatus.FAILED,
-                        errorMessage = e.message?.take(220) ?: "Download failed",
+                        errorMessage = YtDlpService.extractCleanError(e.message),
                         statusLine = "Failed"
                     )
                 }

@@ -33,4 +33,17 @@ class StorageHelperTest {
         assertEquals("audio/flac", StorageHelper.guessMimeType("master.flac"))
         assertEquals("image/gif", StorageHelper.guessMimeType("meme.gif"))
     }
+
+    @Test
+    fun extractCleanErrorSkipsWarningsAndReturnsErrorLine() {
+        val stderr = """
+            WARNING: Your yt-dlp version (2025.11.12) is older than 90 days!
+            It is strongly recommended to always use the latest version.
+            ERROR: [TikTok] 12345: Unable to extract webpage video data
+        """.trimIndent()
+        assertEquals(
+            "ERROR: [TikTok] 12345: Unable to extract webpage video data",
+            YtDlpService.extractCleanError(stderr)
+        )
+    }
 }

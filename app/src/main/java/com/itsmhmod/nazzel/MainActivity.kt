@@ -11,7 +11,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,19 +27,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,17 +48,22 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.itsmhmod.nazzel.data.AppTheme
 import com.itsmhmod.nazzel.data.DownloadStatus
 import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.components.ArchitecturalDotCanvas
+import com.itsmhmod.nazzel.ui.components.FloatingGlassNavBar
+import com.itsmhmod.nazzel.ui.components.FloatingNavItem
 import com.itsmhmod.nazzel.ui.components.NazzelBrandMark
 import com.itsmhmod.nazzel.ui.components.StatusPill
+import com.itsmhmod.nazzel.ui.components.bounceClick
 import com.itsmhmod.nazzel.ui.i18n.stringsFor
 import com.itsmhmod.nazzel.ui.screens.HomeScreen
 import com.itsmhmod.nazzel.ui.screens.QueueScreen
@@ -132,6 +145,13 @@ private fun NazzelRootShell(viewModel: NazzelViewModel) {
             it.status == DownloadStatus.POST_PROCESSING
     }
 
+    val navItems = listOf(
+        FloatingNavItem(strings.navDownload, Icons.Rounded.Download),
+        FloatingNavItem(strings.navQueue, Icons.AutoMirrored.Rounded.QueueMusic, badgeCount = activeCount),
+        FloatingNavItem(strings.navStudio, Icons.Rounded.AutoFixHigh),
+        FloatingNavItem(strings.navSettings, Icons.Rounded.Settings)
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -145,13 +165,13 @@ private fun NazzelRootShell(viewModel: NazzelViewModel) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.railBg)
+                        .background(colors.railBg.copy(alpha = 0.88f))
                         .statusBarsPadding()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -159,13 +179,14 @@ private fun NazzelRootShell(viewModel: NazzelViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            NazzelBrandMark(size = 34.dp)
+                            NazzelBrandMark(size = 36.dp)
                             Column {
                                 Text(
                                     text = strings.appName,
                                     color = colors.text,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp
+                                    fontSize = 17.sp,
+                                    letterSpacing = (-0.3).sp
                                 )
                                 Text(
                                     text = strings.tagline,
@@ -175,70 +196,56 @@ private fun NazzelRootShell(viewModel: NazzelViewModel) {
                             }
                         }
 
-                        val (pillText, pillColor, pillBg) = when {
-                            engine.initializing -> Triple(strings.engineInitializing, colors.warning, colors.warningSoft)
-                            engine.initialized -> Triple(strings.engineReady, colors.success, colors.successSoft)
-                            else -> Triple(strings.engineError, colors.danger, colors.dangerSoft)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // 1-Tap Theme Switcher Pill
+                            val themeIcon = when (settings.theme) {
+                                AppTheme.OBSIDIAN -> Icons.Rounded.DarkMode
+                                AppTheme.MIDNIGHT -> Icons.Rounded.NightsStay
+                                AppTheme.SNOW -> Icons.Rounded.LightMode
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surface2)
+                                    .border(1.dp, colors.borderStrong, CircleShape)
+                                    .bounceClick { viewModel.cycleTheme() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = themeIcon,
+                                    contentDescription = "Switch Theme",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+
+                            val (pillText, pillColor, pillBg) = when {
+                                engine.updatingYtDlp -> Triple(strings.engineUpdating, colors.accent, colors.accentSoft)
+                                engine.initializing -> Triple(strings.engineInitializing, colors.warning, colors.warningSoft)
+                                engine.initialized -> Triple(strings.engineReady, colors.success, colors.successSoft)
+                                else -> Triple(strings.engineError, colors.danger, colors.dangerSoft)
+                            }
+                            StatusPill(
+                                text = pillText,
+                                dotColor = pillColor,
+                                backgroundColor = pillBg,
+                                pulsing = engine.initialized || engine.initializing || engine.updatingYtDlp
+                            )
                         }
-                        StatusPill(text = pillText, dotColor = pillColor, backgroundColor = pillBg)
                     }
                     HorizontalDivider(color = colors.border, thickness = 1.dp)
                 }
             },
             bottomBar = {
-                Column(modifier = Modifier.background(colors.railBg)) {
-                    HorizontalDivider(color = colors.border, thickness = 1.dp)
-                    NavigationBar(
-                        containerColor = colors.railBg,
-                        tonalElevation = 0.dp
-                    ) {
-                        val navColors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.accent,
-                            selectedTextColor = colors.text,
-                            indicatorColor = colors.accentSoft,
-                            unselectedIconColor = colors.muted,
-                            unselectedTextColor = colors.muted
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 0,
-                            onClick = { viewModel.selectTab(0) },
-                            icon = { Icon(Icons.Rounded.Download, contentDescription = strings.navDownload) },
-                            label = { Text(strings.navDownload, fontSize = 11.sp) },
-                            colors = navColors
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 1,
-                            onClick = { viewModel.selectTab(1) },
-                            icon = {
-                                BadgedBox(badge = {
-                                    if (activeCount > 0) {
-                                        Badge(containerColor = colors.accent, contentColor = colors.bg) {
-                                            Text(activeCount.toString(), fontSize = 10.sp)
-                                        }
-                                    }
-                                }) {
-                                    Icon(Icons.Rounded.QueueMusic, contentDescription = strings.navQueue)
-                                }
-                            },
-                            label = { Text(strings.navQueue, fontSize = 11.sp) },
-                            colors = navColors
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 2,
-                            onClick = { viewModel.selectTab(2) },
-                            icon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = strings.navStudio) },
-                            label = { Text(strings.navStudio, fontSize = 11.sp) },
-                            colors = navColors
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 3,
-                            onClick = { viewModel.selectTab(3) },
-                            icon = { Icon(Icons.Rounded.Settings, contentDescription = strings.navSettings) },
-                            label = { Text(strings.navSettings, fontSize = 11.sp) },
-                            colors = navColors
-                        )
-                    }
-                }
+                FloatingGlassNavBar(
+                    items = navItems,
+                    selectedIndex = selectedTab,
+                    onSelect = viewModel::selectTab
+                )
             }
         ) { innerPadding ->
             Box(
@@ -246,11 +253,22 @@ private fun NazzelRootShell(viewModel: NazzelViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                when (selectedTab) {
-                    0 -> HomeScreen(viewModel = viewModel, strings = strings, language = settings.language)
-                    1 -> QueueScreen(viewModel = viewModel, strings = strings)
-                    2 -> StudioScreen(viewModel = viewModel, strings = strings, language = settings.language)
-                    else -> SettingsScreen(viewModel = viewModel, strings = strings)
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(220)) +
+                            slideInVertically(animationSpec = tween(240)) { it / 28 } +
+                            scaleIn(initialScale = 0.985f, animationSpec = tween(220)))
+                            .togetherWith(fadeOut(animationSpec = tween(150)))
+                    },
+                    label = "tabTransition"
+                ) { tab ->
+                    when (tab) {
+                        0 -> HomeScreen(viewModel = viewModel, strings = strings, language = settings.language)
+                        1 -> QueueScreen(viewModel = viewModel, strings = strings)
+                        2 -> StudioScreen(viewModel = viewModel, strings = strings, language = settings.language)
+                        else -> SettingsScreen(viewModel = viewModel, strings = strings)
+                    }
                 }
             }
         }

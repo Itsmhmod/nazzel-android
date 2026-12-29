@@ -54,6 +54,7 @@ import com.itsmhmod.nazzel.data.AppTheme
 import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.StatusPill
+import com.itsmhmod.nazzel.ui.components.bounceClick
 import com.itsmhmod.nazzel.ui.i18n.Strings
 import com.itsmhmod.nazzel.ui.theme.LocalNazzelColors
 
@@ -140,6 +141,12 @@ fun SettingsScreen(
                 EngineStatusRow("FFmpeg 7.1", if (engine.ffmpegAvailable) "Ready" else "Unavailable", engine.ffmpegAvailable)
                 EngineStatusRow("FFprobe", if (engine.ffprobeAvailable) "Ready" else "Unavailable", engine.ffprobeAvailable)
                 EngineStatusRow("aria2c", if (engine.aria2cAvailable) "Ready" else "Optional", engine.aria2cAvailable)
+
+                SettingsToggleRow(
+                    label = if (settings.language == AppLanguage.ARABIC) "قناة Nightly (أحدث إصلاحات تيك توك ويوتيوب)" else "Nightly Channel (fastest TikTok/YouTube fixes)",
+                    checked = settings.useNightlyChannel,
+                    onCheckedChange = viewModel::setUseNightlyChannel
+                )
 
                 if (engine.statusMessage != null) {
                     Text(engine.statusMessage!!, color = colors.accent, fontSize = 12.sp)
@@ -245,9 +252,8 @@ private fun ThemeOptionCard(
     val colors = LocalNazzelColors.current
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+            .bounceClick(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
         color = colors.inputBg,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.accent else colors.border)
     ) {

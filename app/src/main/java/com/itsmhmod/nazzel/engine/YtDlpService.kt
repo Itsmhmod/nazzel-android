@@ -31,6 +31,25 @@ class YtDlpService(
     private val engineManager: EngineManager
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val metadataCache = LinkedHashMap<String, Pair<Long, MediaInfo>>(16, 0.75f, true)
+    private val cacheLock = Any()
+
+    companion object {
+        private const val CACHE_TTL_MS = 10 * 60 * 1000L // 10 minutes
+
+        fun extractCleanError(raw: String?): String {
+            if (raw.isNullOrBlank()) return "Operation failed"
+            val lines = raw.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+            val errorLine = lines.lastOrNull { it.startsWith("ERROR:", ignoreCase = true) }
+            if (errorLine != null) return errorLine.take(260)
+            val nonWarning = lines.filterNot {
+                it.startsWith("WARNING:", ignoreCase = true) ||
+                    it.contains("older than 90 days", ignoreCase = true) ||
+                    it.contains("yt-dlp --update", ignoreCase = true)
+            }
+            return (nonWarning.lastOrNull() ?: lines.lastOrNull() ?: "Operation failed").take(260)
+        }
+    }
 
     private fun prepareCookiesFile(cookiesContent: String): File? {
         if (cookiesContent.isBlank()) return null
@@ -39,35 +58,54 @@ class YtDlpService(
         return file
     }
 
-    suspend fun analyzeUrl(url: String, cookiesContent: String = ""): MediaInfo =
+    suspend fun analyzeUrl(url: String, cookiesContent: String = "", forceRefresh: Boolean = false): MediaInfo =
         withContext(Dispatchers.IO) {
+            val cleanUrl = url.trim()
+            if (!forceRefresh) {
+                synchronized(cacheLock) {
+                    val cached = metadataCache[cleanUrl]
+                    if (cached != null && (System.currentTimeMillis() - cached.first) < CACHE_TTL_MS) {
+                        return@withContext cached.second
+                    }
+                }
+            }
+
             if (!engineManager.initialize()) {
                 throw IllegalStateException("Media engine failed to initialize")
             }
-            val cleanUrl = url.trim()
             val req = YoutubeDLRequest(cleanUrl).apply {
                 addOption("--dump-single-json")
                 addOption("--flat-playlist")
                 addOption("--no-warnings")
                 addOption("--skip-download")
-                addOption("--socket-timeout", "20")
+                addOption("--no-check-certificates")
+                addOption("--socket-timeout", "15")
                 prepareCookiesFile(cookiesContent)?.let {
                     addOption("--cookies", it.absolutePath)
                 }
             }
 
-            val resp = YoutubeDL.getInstance().execute(req)
+            val resp = try {
+                YoutubeDL.getInstance().execute(req)
+            } catch (e: Exception) {
+                throw IllegalStateException(extractCleanError(e.message))
+            }
             val rawOut = resp.out?.trim().orEmpty()
             val jsonLine = rawOut.lineSequence()
                 .map { it.trim() }
                 .lastOrNull { it.startsWith("{") && it.endsWith("}") }
-                ?: throw IllegalStateException(
-                    resp.err?.trim()?.takeLast(250)?.ifBlank { null }
-                        ?: "Could not parse metadata for this URL"
-                )
+                ?: throw IllegalStateException(extractCleanError(resp.err))
 
             val root = json.parseToJsonElement(jsonLine).jsonObject
-            parseMediaInfo(cleanUrl, root)
+            val info = parseMediaInfo(cleanUrl, root)
+            synchronized(cacheLock) {
+                metadataCache[cleanUrl] = System.currentTimeMillis() to info
+                if (metadataCache.size > 24) {
+                    val oldestKey = metadataCache.keys.firstOrNull()
+                    if (oldestKey != null) metadataCache.remove(oldestKey)
+                }
+            }
+            info
         }
 
     private fun parseMediaInfo(sourceUrl: String, root: JsonObject): MediaInfo {
@@ -268,8 +306,12 @@ class YtDlpService(
             val req = YoutubeDLRequest(config.url.trim()).apply {
                 addOption("--no-playlist")
                 addOption("--no-mtime")
+                addOption("--no-warnings")
                 addOption("--newline")
                 addOption("--restrict-filenames")
+                addOption("--concurrent-fragments", "4")
+                addOption("--retries", "3")
+                addOption("--fragment-retries", "3")
                 addOption("-o", "${workDir.absolutePath}/$prefix%(title).80s.%(ext)s")
 
                 val specific = config.specificFormatId

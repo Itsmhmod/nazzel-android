@@ -130,6 +130,8 @@ data class AppSettings(
     val splitChapters: Boolean = false,
     val useAria2c: Boolean = false,
     val numberedPlaylistFolders: Boolean = true,
+    val useNightlyChannel: Boolean = false,
+    val lastYtDlpAutoUpdateMs: Long = 0L,
     val cookiesContent: String = ""
 )
 

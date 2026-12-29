@@ -1,5 +1,7 @@
 package com.itsmhmod.nazzel.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,11 +20,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoFile
@@ -181,7 +183,14 @@ private fun QueueTaskCard(
         DownloadStatus.CANCELED -> Triple(strings.statusCanceled, colors.muted, colors.surface2)
     }
 
-    NazzelCard(elevated = task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.POST_PROCESSING) {
+    val isActive = task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.POST_PROCESSING
+    val animatedProgress by animateFloatAsState(
+        targetValue = (task.progress / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 320),
+        label = "dlProgress"
+    )
+
+    NazzelCard(elevated = isActive, accentGlow = isActive) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -197,20 +206,20 @@ private fun QueueTaskCard(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
-            StatusPill(text = statusLabel, dotColor = dotColor, backgroundColor = bgColor)
+            StatusPill(text = statusLabel, dotColor = dotColor, backgroundColor = bgColor, pulsing = isActive)
         }
 
-        if (task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.POST_PROCESSING) {
+        if (isActive) {
             if (task.progress > 0f) {
                 LinearProgressIndicator(
-                    progress = { (task.progress / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                    progress = { animatedProgress },
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
                     color = if (task.status == DownloadStatus.POST_PROCESSING) colors.warning else colors.accent,
                     trackColor = colors.surface2
                 )
             } else {
                 LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
                     color = colors.accent,
                     trackColor = colors.surface2
                 )
@@ -252,7 +261,7 @@ private fun QueueTaskCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (task.status == DownloadStatus.QUEUED || task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.POST_PROCESSING) {
+            if (task.status == DownloadStatus.QUEUED || isActive) {
                 OutlinedButton(
                     onClick = onCancel,
                     shape = RoundedCornerShape(10.dp),
@@ -277,7 +286,7 @@ private fun QueueTaskCard(
             }
             if (task.status == DownloadStatus.COMPLETED && task.publicUriString != null) {
                 OutlinedButton(onClick = onOpen, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(strings.openFile, fontSize = 12.sp)
                 }
@@ -360,7 +369,7 @@ private fun HistoryItemCard(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 6.dp)
                 ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(strings.openFile, fontSize = 12.sp)
                 }

@@ -33,9 +33,18 @@ class NazzelApp : Application() {
         ffmpegStudioService = FfmpegStudioService(this, engineManager)
         queueCoordinator = DownloadQueueCoordinator(this, ytDlpService, settingsRepository)
 
-        // Warm up yt-dlp, FFmpeg, and Aria2c asynchronously on launch
+        // Warm up yt-dlp, FFmpeg, and Aria2c in parallel, then silently ensure yt-dlp is fresh
         appScope.launch {
-            engineManager.initialize()
+            if (engineManager.initialize()) {
+                val cfg = queueCoordinator.settings.value
+                val now = System.currentTimeMillis()
+                val dayMs = 24L * 60L * 60L * 1000L
+                val bundledOld = engineManager.state.value.ytDlpVersion.startsWith("2025.")
+                if (bundledOld || (now - cfg.lastYtDlpAutoUpdateMs) > dayMs) {
+                    engineManager.updateYtDlp(useNightly = cfg.useNightlyChannel)
+                    queueCoordinator.updateSettings { it.copy(lastYtDlpAutoUpdateMs = System.currentTimeMillis()) }
+                }
+            }
         }
     }
 }

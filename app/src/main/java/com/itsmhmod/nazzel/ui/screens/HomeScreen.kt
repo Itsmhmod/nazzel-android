@@ -1,6 +1,13 @@
 package com.itsmhmod.nazzel.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckBox
@@ -35,8 +43,8 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
@@ -56,8 +64,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,7 +90,9 @@ import com.itsmhmod.nazzel.engine.StorageHelper
 import com.itsmhmod.nazzel.ui.HomeUiState
 import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.components.NazzelCard
+import com.itsmhmod.nazzel.ui.components.ShimmerAnalyzeSkeleton
 import com.itsmhmod.nazzel.ui.components.StatusPill
+import com.itsmhmod.nazzel.ui.components.bounceClick
 import com.itsmhmod.nazzel.ui.i18n.Strings
 import com.itsmhmod.nazzel.ui.theme.LocalNazzelColors
 
@@ -93,14 +107,61 @@ fun HomeScreen(
     val engine by viewModel.engineState.collectAsState()
     val clipboard = LocalClipboardManager.current
 
+    // Smart Clipboard Link Detector
+    var clipboardUrl by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(home.urlInput) {
+        val raw = clipboard.getText()?.text?.trim().orEmpty()
+        val match = Regex("https?://\\S+").find(raw)?.value
+        clipboardUrl = if (match != null && match != home.urlInput.trim()) match else null
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Smart 1-Tap Clipboard Banner
+        if (clipboardUrl != null && !home.analyzing) {
+            item(key = "clipboard_banner") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bounceClick {
+                            clipboardUrl?.let { viewModel.handleSharedText(it) }
+                        },
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.accentSoft,
+                    border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Link, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (language == AppLanguage.ARABIC) "رابط جاهز في الحافظة — اضغط للتحليل الفوري" else "Link detected in clipboard — tap to analyze",
+                                color = colors.accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = clipboardUrl.orEmpty(),
+                                color = colors.text2,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. URL Bar + Primary Actions
         item {
-            NazzelCard(elevated = true) {
+            NazzelCard(elevated = true, accentGlow = home.analyzing) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -293,48 +354,49 @@ fun HomeScreen(
             }
         }
 
-        // 3. Analyzed Result (Single Media OR Power-User Playlist Manager)
-        val info = home.mediaInfo
-        if (info != null) {
-            if (info.isPlaylist) {
-                item {
-                    PlaylistManagerCard(
+        // 3. Analyzed Result (Shimmer Skeleton -> Single Media OR Power-User Playlist Manager)
+        item(key = "media_result_area") {
+            val info = home.mediaInfo
+            AnimatedContent(
+                targetState = Triple(home.analyzing, info?.id, info?.isPlaylist),
+                transitionSpec = {
+                    (fadeIn(tween(240)) + expandVertically(tween(260)))
+                        .togetherWith(fadeOut(tween(160)) + shrinkVertically(tween(180)))
+                },
+                label = "mediaCardAnim"
+            ) { (isAnalyzing, _, _) ->
+                when {
+                    isAnalyzing -> ShimmerAnalyzeSkeleton()
+                    info != null && info.isPlaylist -> PlaylistManagerCard(
                         info = info,
                         home = home,
                         strings = strings,
                         viewModel = viewModel
                     )
-                }
-            } else {
-                item {
-                    SingleMediaCard(
+                    info != null -> SingleMediaCard(
                         info = info,
                         home = home,
                         strings = strings,
                         viewModel = viewModel
                     )
-                }
-            }
-        } else {
-            // Quick Share Tip when idle
-            item {
-                NazzelCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.accentSoft),
-                            contentAlignment = Alignment.Center
+                    else -> NazzelCard {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.accent)
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(strings.shareTipTitle, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(strings.shareTipBody, color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(colors.accentSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.accent)
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(strings.shareTipTitle, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text(strings.shareTipBody, color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
+                            }
                         }
                     }
                 }
@@ -516,7 +578,7 @@ private fun PlaylistManagerCard(
                     .background(colors.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = colors.accent, modifier = Modifier.size(26.dp))
+                Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = colors.accent, modifier = Modifier.size(26.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(info.title, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
