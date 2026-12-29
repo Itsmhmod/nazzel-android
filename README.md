@@ -29,6 +29,7 @@
 
   <p>
     <a href="https://nazzel-web.vercel.app/"><strong>Website</strong></a> &nbsp;·&nbsp;
+    <a href="#visual-tour"><strong>Screenshots</strong></a> &nbsp;·&nbsp;
     <a href="#why-nazzel-mobile"><strong>Why Nazzel?</strong></a> &nbsp;·&nbsp;
     <a href="#key-capabilities"><strong>Capabilities</strong></a> &nbsp;·&nbsp;
     <a href="#media-tools-studio"><strong>Media Tools Studio</strong></a> &nbsp;·&nbsp;
@@ -37,6 +38,31 @@
     <a href="#العربية"><strong>العربية</strong></a>
   </p>
 </div>
+
+---
+
+## Visual Tour
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <strong>Obsidian Dark Home</strong><br /><br />
+      <img src="docs/assets/screenshots/home-dark.jpg" alt="Nazzel Mobile Home — Obsidian Dark" width="100%" />
+    </td>
+    <td width="25%" align="center" valign="top">
+      <strong>Floating Quick Share</strong><br /><br />
+      <img src="docs/assets/screenshots/quick-share.jpg" alt="Floating Quick Share Overlay over YouTube" width="100%" />
+    </td>
+    <td width="25%" align="center" valign="top">
+      <strong>Offline Media Studio</strong><br /><br />
+      <img src="docs/assets/screenshots/studio-dark.jpg" alt="Media Tools Studio — 6 Utilities" width="100%" />
+    </td>
+    <td width="25%" align="center" valign="top">
+      <strong>Arabic RTL + Light</strong><br /><br />
+      <img src="docs/assets/screenshots/arabic-light.jpg" alt="Arabic RTL Snow Light Theme" width="100%" />
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -127,8 +153,6 @@ Head to the **[Latest Release](https://github.com/Itsmhmod/nazzel-android/releas
 Prefer Play-Store-style automatic background updates directly from GitHub Releases?
 
 - **[Install & Auto-Track Nazzel Mobile in Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Itsmhmod/nazzel-android)**
-
-<!-- Visual Tour Screenshots Slot: drop home.png, quick-share.png, studio.png, arabic-rtl.png into docs/assets/screenshots/ -->
 
 ---
 
