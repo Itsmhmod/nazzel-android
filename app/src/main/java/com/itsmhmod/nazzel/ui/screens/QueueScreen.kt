@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Refresh
@@ -224,12 +225,21 @@ private fun QueueTaskCard(
                     trackColor = colors.surface2
                 )
             }
+            val metricsLine = when {
+                task.status == DownloadStatus.POST_PROCESSING -> strings.statusProcessing
+                else -> listOfNotNull(
+                    task.speedText.takeIf { it.isNotBlank() },
+                    task.totalSizeText.takeIf { it.isNotBlank() },
+                    task.etaText.takeIf { it.isNotBlank() }?.let { "ETA $it" }
+                ).joinToString(" · ").ifBlank { strings.statusDownloading }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    task.statusLine.ifBlank { statusLabel },
+                    metricsLine,
                     color = colors.muted,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -237,14 +247,51 @@ private fun QueueTaskCard(
                     modifier = Modifier.weight(1f)
                 )
                 if (task.progress > 0f) {
-                    val eta = if (task.etaSeconds > 0) " · ${task.etaSeconds}s" else ""
-                    Text("${task.progress.toInt()}%$eta", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${task.progress.toInt()}%",
+                        color = colors.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
 
         if (task.errorMessage != null) {
-            Text(task.errorMessage, color = colors.danger, fontSize = 12.sp)
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            androidx.compose.material3.Surface(
+                color = colors.dangerSoft,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        task.errorMessage,
+                        color = colors.danger,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(task.errorMessage))
+                        },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy error",
+                            tint = colors.danger,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
         }
 
         if (task.publicDisplayPath != null && task.status == DownloadStatus.COMPLETED) {

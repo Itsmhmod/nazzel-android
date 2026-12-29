@@ -1,13 +1,6 @@
 package com.itsmhmod.nazzel.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,7 +36,6 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -64,18 +56,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -92,7 +82,6 @@ import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.ShimmerAnalyzeSkeleton
 import com.itsmhmod.nazzel.ui.components.StatusPill
-import com.itsmhmod.nazzel.ui.components.bounceClick
 import com.itsmhmod.nazzel.ui.i18n.Strings
 import com.itsmhmod.nazzel.ui.theme.LocalNazzelColors
 
@@ -106,84 +95,45 @@ fun HomeScreen(
     val home by viewModel.homeState.collectAsState()
     val engine by viewModel.engineState.collectAsState()
     val clipboard = LocalClipboardManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
-    // Smart Clipboard Link Detector
-    var clipboardUrl by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(home.urlInput) {
-        val raw = clipboard.getText()?.text?.trim().orEmpty()
-        val match = Regex("https?://\\S+").find(raw)?.value
-        clipboardUrl = if (match != null && match != home.urlInput.trim()) match else null
-    }
+    val info = home.mediaInfo
+    val filteredPlaylistEntries = if (info != null && info.isPlaylist) {
+        info.playlistEntries.filter {
+            home.playlistSearch.isBlank() || it.title.contains(home.playlistSearch, ignoreCase = true)
+        }.let { if (home.reversedOrder) it.reversed() else it }
+    } else emptyList()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Smart 1-Tap Clipboard Banner
-        if (clipboardUrl != null && !home.analyzing) {
-            item(key = "clipboard_banner") {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .bounceClick {
-                            clipboardUrl?.let { viewModel.handleSharedText(it) }
-                        },
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.accentSoft,
-                    border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.45f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.Link, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (language == AppLanguage.ARABIC) "رابط جاهز في الحافظة — اضغط للتحليل الفوري" else "Link detected in clipboard — tap to analyze",
-                                color = colors.accent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = clipboardUrl.orEmpty(),
-                                color = colors.text2,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 1. URL Bar + Primary Actions
-        item {
+        // 1. URL Bar + Primary Actions (Zero clipboard auto-read spam!)
+        item(key = "url_card") {
             NazzelCard(elevated = true, accentGlow = home.analyzing) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatusPill(
-                        text = strings.supportedSitesChip,
-                        dotColor = colors.accent,
-                        backgroundColor = colors.accentSoft,
-                        textColor = colors.text2
-                    )
-                }
+                StatusPill(
+                    text = strings.supportedSitesChip,
+                    dotColor = colors.accent,
+                    backgroundColor = colors.accentSoft,
+                    textColor = colors.text2
+                )
 
                 OutlinedTextField(
                     value = home.urlInput,
                     onValueChange = viewModel::updateUrlInput,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
-                        Text(strings.urlPlaceholder, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            strings.urlPlaceholder,
+                            color = colors.muted,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = colors.inputBg,
                         unfocusedContainerColor = colors.inputBg,
@@ -203,6 +153,7 @@ fun HomeScreen(
                             IconButton(onClick = {
                                 val text = clipboard.getText()?.text.orEmpty()
                                 if (text.isNotBlank()) {
+                                    keyboard?.hide()
                                     viewModel.handleSharedText(text)
                                 }
                             }) {
@@ -211,7 +162,10 @@ fun HomeScreen(
                         }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { viewModel.analyzeCurrentUrl() })
+                    keyboardActions = KeyboardActions(onSearch = {
+                        keyboard?.hide()
+                        viewModel.analyzeCurrentUrl()
+                    })
                 )
 
                 Row(
@@ -219,10 +173,14 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = { viewModel.analyzeCurrentUrl() },
+                        onClick = {
+                            keyboard?.hide()
+                            viewModel.analyzeCurrentUrl()
+                        },
                         enabled = !home.analyzing && home.urlInput.isNotBlank() && engine.initialized,
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1.15f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.ctaBg,
                             contentColor = colors.ctaText
@@ -230,37 +188,41 @@ fun HomeScreen(
                     ) {
                         if (home.analyzing) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(17.dp),
                                 strokeWidth = 2.dp,
                                 color = colors.ctaText
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(strings.analyzing, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.analyzing, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         } else {
                             Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(strings.analyzeBtn, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(strings.analyzeBtn, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
                     OutlinedButton(
-                        onClick = { viewModel.quickDownloadCurrentUrl() },
+                        onClick = {
+                            keyboard?.hide()
+                            viewModel.quickDownloadCurrentUrl()
+                        },
                         enabled = !home.analyzing && home.urlInput.isNotBlank() && engine.initialized,
-                        modifier = Modifier.height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(0.95f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                         border = BorderStroke(1.dp, colors.borderStrong),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text)
                     ) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(strings.quickDownloadBtn, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(strings.quickDownloadBtn, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
                 AnimatedVisibility(visible = home.analyzeError != null) {
                     Surface(
                         color = colors.dangerSoft,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -268,7 +230,8 @@ fun HomeScreen(
                             text = home.analyzeError.orEmpty(),
                             color = colors.danger,
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(10.dp)
+                            lineHeight = 18.sp,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
@@ -276,7 +239,7 @@ fun HomeScreen(
         }
 
         // 2. Quality & Format Selector + Smart Automation Toggles
-        item {
+        item(key = "quality_card") {
             NazzelCard {
                 Text(strings.qualityLabel, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 
@@ -295,6 +258,8 @@ fun HomeScreen(
                                 Text(
                                     if (language == AppLanguage.ARABIC) preset.labelAr else preset.labelEn,
                                     fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
                             },
@@ -323,63 +288,83 @@ fun HomeScreen(
                     }
                 }
 
-                // Smart Automation Toggles
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AutomationChip(
-                        label = strings.sponsorBlock,
-                        selected = home.sponsorBlock,
-                        onClick = { viewModel.toggleSponsorBlock(!home.sponsorBlock) }
-                    )
-                    AutomationChip(
-                        label = strings.embedSubtitles,
-                        selected = home.embedSubtitles,
-                        onClick = { viewModel.toggleEmbedSubtitles(!home.embedSubtitles) }
-                    )
-                    AutomationChip(
-                        label = strings.splitChapters,
-                        selected = home.splitChapters,
-                        onClick = { viewModel.toggleSplitChapters(!home.splitChapters) }
-                    )
-                    AutomationChip(
-                        label = strings.useAria2c,
-                        selected = home.useAria2c,
-                        onClick = { viewModel.toggleUseAria2c(!home.useAria2c) }
-                    )
+                    AutomationChip(strings.sponsorBlock, home.sponsorBlock) { viewModel.toggleSponsorBlock(!home.sponsorBlock) }
+                    AutomationChip(strings.embedSubtitles, home.embedSubtitles) { viewModel.toggleEmbedSubtitles(!home.embedSubtitles) }
+                    AutomationChip(strings.splitChapters, home.splitChapters) { viewModel.toggleSplitChapters(!home.splitChapters) }
+                    AutomationChip(strings.useAria2c, home.useAria2c) { viewModel.toggleUseAria2c(!home.useAria2c) }
                 }
             }
         }
 
-        // 3. Analyzed Result (Shimmer Skeleton -> Single Media OR Power-User Playlist Manager)
-        item(key = "media_result_area") {
-            val info = home.mediaInfo
-            AnimatedContent(
-                targetState = Triple(home.analyzing, info?.id, info?.isPlaylist),
-                transitionSpec = {
-                    (fadeIn(tween(240)) + expandVertically(tween(260)))
-                        .togetherWith(fadeOut(tween(160)) + shrinkVertically(tween(180)))
-                },
-                label = "mediaCardAnim"
-            ) { (isAnalyzing, _, _) ->
-                when {
-                    isAnalyzing -> ShimmerAnalyzeSkeleton()
-                    info != null && info.isPlaylist -> PlaylistManagerCard(
-                        info = info,
-                        home = home,
-                        strings = strings,
-                        viewModel = viewModel
-                    )
-                    info != null -> SingleMediaCard(
-                        info = info,
-                        home = home,
-                        strings = strings,
-                        viewModel = viewModel
-                    )
-                    else -> NazzelCard {
+        // 3. Result Area: Shimmer / Single Video / Flat Non-Nested Playlist Manager / Share Tip
+        when {
+            home.analyzing -> {
+                item(key = "shimmer_loading") {
+                    ShimmerAnalyzeSkeleton()
+                }
+            }
+            info != null && !info.isPlaylist -> {
+                item(key = "single_${info.id}") {
+                    SingleMediaCard(info = info, home = home, strings = strings, viewModel = viewModel)
+                }
+            }
+            info != null && info.isPlaylist -> {
+                item(key = "playlist_header_${info.id}") {
+                    PlaylistControlsCard(info = info, home = home, strings = strings, viewModel = viewModel)
+                }
+                // Direct items in parent LazyColumn -> silky 120Hz scrolling with zero nested-scroll conflict!
+                items(filteredPlaylistEntries, key = { "pl_${it.index}_${it.id}" }) { entry ->
+                    val checked = entry.id in home.selectedEntryIds
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { viewModel.togglePlaylistEntry(entry.id) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (checked) colors.accentSoft.copy(alpha = 0.45f) else colors.surface,
+                        border = BorderStroke(1.dp, if (checked) colors.accent.copy(alpha = 0.45f) else colors.border)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                                contentDescription = null,
+                                tint = if (checked) colors.accent else colors.muted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                String.format("%02d", entry.index),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                entry.title,
+                                color = colors.text,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (entry.durationSec != null && entry.durationSec > 0) {
+                                Text(StorageHelper.formatDuration(entry.durationSec), color = colors.muted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                item(key = "share_tip") {
+                    NazzelCard {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -403,7 +388,7 @@ fun HomeScreen(
             }
         }
 
-        item { Spacer(Modifier.height(16.dp)) }
+        item { Spacer(Modifier.height(12.dp)) }
     }
 }
 
@@ -413,7 +398,7 @@ private fun AutomationChip(label: String, selected: Boolean, onClick: () -> Unit
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(label, fontSize = 11.sp) },
+        label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = colors.successSoft,
             selectedLabelColor = colors.success,
@@ -443,7 +428,7 @@ private fun SingleMediaCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(colors.inputBg)
             ) {
                 AsyncImage(
@@ -452,29 +437,38 @@ private fun SingleMediaCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))
+                        )
+                )
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp),
+                        .padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(color = Color.Black.copy(alpha = 0.78f), shape = RoundedCornerShape(6.dp)) {
+                    Surface(color = Color.Black.copy(alpha = 0.78f), shape = RoundedCornerShape(7.dp)) {
                         Text(
                             info.extractor,
                             color = Color(0xFF38BDF8),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                     if (info.durationSec != null && info.durationSec > 0) {
-                        Surface(color = Color.Black.copy(alpha = 0.78f), shape = RoundedCornerShape(6.dp)) {
+                        Surface(color = Color.Black.copy(alpha = 0.78f), shape = RoundedCornerShape(7.dp)) {
                             Text(
                                 StorageHelper.formatDuration(info.durationSec),
                                 color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     }
@@ -485,11 +479,10 @@ private fun SingleMediaCard(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(info.title, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (info.uploader.isNotBlank()) {
-                Text(info.uploader, color = colors.muted, fontSize = 12.sp)
+                Text(info.uploader, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
-        // Detected formats with real file sizes
         if (info.formats.isNotEmpty()) {
             Text(strings.detectedFormats, color = colors.text2, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             Row(
@@ -501,7 +494,7 @@ private fun SingleMediaCard(
                 FilterChip(
                     selected = home.selectedFormatId == null,
                     onClick = { viewModel.selectSpecificFormat(null) },
-                    label = { Text(strings.autoBestLabel, fontSize = 11.sp) },
+                    label = { Text(strings.autoBestLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                     leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = colors.accentSoft,
@@ -520,7 +513,9 @@ private fun SingleMediaCard(
                         label = {
                             Text(
                                 if (sizeText != "—") "${fmt.label} ($sizeText)" else fmt.label,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -536,8 +531,8 @@ private fun SingleMediaCard(
 
         Button(
             onClick = { viewModel.enqueueAnalyzedMedia() },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
         ) {
             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -548,17 +543,13 @@ private fun SingleMediaCard(
 }
 
 @Composable
-private fun PlaylistManagerCard(
+private fun PlaylistControlsCard(
     info: MediaInfo,
     home: HomeUiState,
     strings: Strings,
     viewModel: NazzelViewModel
 ) {
     val colors = LocalNazzelColors.current
-    val filteredEntries = info.playlistEntries.filter {
-        home.playlistSearch.isBlank() || it.title.contains(home.playlistSearch, ignoreCase = true)
-    }.let { if (home.reversedOrder) it.reversed() else it }
-
     val selectedCount = home.selectedEntryIds.size
     val folderPreview = if (home.numberedFolders) {
         "Downloads/Nazzel/${StorageHelper.sanitizeFileName(info.title, "Playlist")}/01 - ..."
@@ -590,13 +581,12 @@ private fun PlaylistManagerCard(
             }
         }
 
-        // Numbered Folder switch + live save path preview
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(colors.inputBg)
-                .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -604,7 +594,7 @@ private fun PlaylistManagerCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Folder, contentDescription = null, tint = colors.accent, modifier = Modifier.size(15.dp))
-                    Text(strings.numberedFolders, color = colors.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(strings.numberedFolders, color = colors.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(
                     "${strings.savePathPreview}: $folderPreview",
@@ -621,7 +611,6 @@ private fun PlaylistManagerCard(
             )
         }
 
-        // Range Picker + Search
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -648,9 +637,10 @@ private fun PlaylistManagerCard(
             OutlinedButton(
                 onClick = viewModel::applyPlaylistRange,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(52.dp)
+                modifier = Modifier.heightIn(min = 52.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
-                Text(strings.applyRange, fontSize = 12.sp)
+                Text(strings.applyRange, fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
         }
 
@@ -660,83 +650,32 @@ private fun PlaylistManagerCard(
             placeholder = { Text(strings.searchPlaylist, fontSize = 12.sp, color = colors.muted) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp)) }
         )
 
-        // Quick selection bar: All / Invert / Reverse
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(onClick = viewModel::selectAllPlaylistEntries, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                Text(strings.selectAll, fontSize = 11.sp)
+            OutlinedButton(onClick = viewModel::selectAllPlaylistEntries, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
+                Text(strings.selectAll, fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
-            OutlinedButton(onClick = viewModel::invertPlaylistSelection, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                Text(strings.invertSelection, fontSize = 11.sp)
+            OutlinedButton(onClick = viewModel::invertPlaylistSelection, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
+                Text(strings.invertSelection, fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
-            OutlinedButton(onClick = viewModel::toggleReversePlaylistOrder, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+            OutlinedButton(onClick = viewModel::toggleReversePlaylistOrder, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
                 Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(strings.reverseOrder, fontSize = 11.sp)
-            }
-        }
-
-        // Scrollable compact list of playlist entries
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 280.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.inputBg)
-                .border(1.dp, colors.border, RoundedCornerShape(10.dp)),
-            contentPadding = PaddingValues(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            items(filteredEntries, key = { "${it.index}_${it.id}" }) { entry ->
-                val checked = entry.id in home.selectedEntryIds
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (checked) colors.accentSoft.copy(alpha = 0.55f) else Color.Transparent)
-                        .clickable { viewModel.togglePlaylistEntry(entry.id) }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (checked) colors.accent else colors.muted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        String.format("%02d", entry.index),
-                        color = colors.muted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        entry.title,
-                        color = colors.text,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (entry.durationSec != null && entry.durationSec > 0) {
-                        Text(StorageHelper.formatDuration(entry.durationSec), color = colors.muted, fontSize = 11.sp)
-                    }
-                }
+                Spacer(Modifier.width(3.dp))
+                Text(strings.reverseOrder, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
 
         Button(
             onClick = { viewModel.enqueueAnalyzedMedia() },
             enabled = selectedCount > 0,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
         ) {
             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))

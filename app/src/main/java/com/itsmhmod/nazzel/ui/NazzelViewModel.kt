@@ -280,12 +280,14 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             }
             app.queueCoordinator.enqueue(configs)
         } else {
+            val chosenFmt = info.formats.firstOrNull { it.formatId == state.selectedFormatId }
             val cfg = DownloadRequestConfig(
                 url = info.url,
                 title = info.title,
                 thumbnail = info.thumbnail,
                 qualityPreset = state.selectedQuality,
                 specificFormatId = state.selectedFormatId,
+                specificFormatIsAudioOnly = chosenFmt?.isAudioOnly == true,
                 sponsorBlock = state.sponsorBlock,
                 embedSubtitles = state.embedSubtitles,
                 splitChapters = state.splitChapters,
@@ -294,6 +296,13 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             app.queueCoordinator.enqueue(listOf(cfg))
         }
         _selectedTab.value = 1
+    }
+
+    fun getCacheSizeText(): String = StorageHelper.formatBytes(StorageHelper.calculateTempCacheBytes(app))
+
+    fun clearTempCache() {
+        val freed = StorageHelper.clearTempCache(app)
+        showToast("Freed ${StorageHelper.formatBytes(freed)}")
     }
 
     // Queue & History actions

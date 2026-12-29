@@ -96,7 +96,9 @@ class DownloadQueueCoordinator(
                     t.copy(
                         status = DownloadStatus.QUEUED,
                         progress = 0f,
-                        etaSeconds = -1L,
+                        speedText = "",
+                        totalSizeText = "",
+                        etaText = "",
                         statusLine = "",
                         errorMessage = null
                     )
@@ -163,6 +165,8 @@ class DownloadQueueCoordinator(
 
     private fun ensureQueueProcessing() {
         if (queueJob?.isActive == true) return
+        val first = _tasks.value.firstOrNull { it.status == DownloadStatus.QUEUED } ?: return
+        DownloadForegroundService.start(appContext, first.config.title, "Starting download...")
         queueJob = scope.launch {
             try {
                 while (true) {
@@ -182,12 +186,12 @@ class DownloadQueueCoordinator(
         var lastNotifTime = 0L
 
         updateTask(task.id) {
-            it.copy(status = DownloadStatus.DOWNLOADING, progress = 0f, statusLine = "Starting...")
+            it.copy(status = DownloadStatus.DOWNLOADING, progress = 0f, statusLine = "Connecting...")
         }
         DownloadForegroundService.updateProgress(
             appContext,
             task.config.title,
-            "Starting download...",
+            "Connecting...",
             -1
         )
 
@@ -196,39 +200,36 @@ class DownloadQueueCoordinator(
                 config = task.config,
                 processId = task.id,
                 cookiesContent = _settings.value.cookiesContent
-            ) { progress, etaSec, line ->
-                val isPost = line.contains("[Merger]", true) ||
-                    line.contains("[ExtractAudio]", true) ||
-                    line.contains("[EmbedSubtitle]", true) ||
-                    line.contains("[SponsorBlock]", true) ||
-                    line.contains("[Fixup", true)
-
-                val pct = if (progress in 0f..100f) progress else -1f
+            ) { parsed, rawLine ->
                 updateTask(task.id) { current ->
                     if (current.status == DownloadStatus.CANCELED) current
                     else current.copy(
-                        status = if (isPost) DownloadStatus.POST_PROCESSING else DownloadStatus.DOWNLOADING,
-                        progress = if (pct >= 0f) pct else current.progress,
-                        etaSeconds = etaSec,
-                        statusLine = line.take(90)
+                        status = if (parsed.isPostProcessing) DownloadStatus.POST_PROCESSING else DownloadStatus.DOWNLOADING,
+                        progress = if (parsed.percent >= 0f) parsed.percent else current.progress,
+                        speedText = parsed.speedText.ifBlank { current.speedText },
+                        totalSizeText = parsed.totalSizeText.ifBlank { current.totalSizeText },
+                        etaText = parsed.etaText.ifBlank { current.etaText },
+                        statusLine = rawLine.take(90)
                     )
                 }
 
                 val now = System.currentTimeMillis()
-                if (now - lastNotifTime >= 750L) {
+                if (now - lastNotifTime >= 800L) {
                     lastNotifTime = now
-                    val pctInt = if (pct >= 0f) pct.toInt().coerceIn(0, 100) else -1
+                    val pctInt = if (parsed.percent >= 0f) parsed.percent.toInt().coerceIn(0, 100) else -1
                     val sub = when {
-                        isPost -> "Processing with FFmpeg..."
-                        pctInt >= 0 && etaSec > 0 -> "$pctInt% • ETA ${etaSec}s"
-                        pctInt >= 0 -> "$pctInt%"
+                        parsed.isPostProcessing -> "FFmpeg processing..."
+                        pctInt >= 0 -> listOfNotNull(
+                            "$pctInt%",
+                            parsed.speedText.takeIf { it.isNotBlank() },
+                            parsed.etaText.takeIf { it.isNotBlank() }?.let { "ETA $it" }
+                        ).joinToString(" · ")
                         else -> "Downloading..."
                     }
                     DownloadForegroundService.updateProgress(appContext, task.config.title, sub, pctInt)
                 }
             }
 
-            // Check if canceled during execution
             val currentState = _tasks.value.firstOrNull { it.id == task.id }
             if (currentState?.status == DownloadStatus.CANCELED) return
 
@@ -237,7 +238,8 @@ class DownloadQueueCoordinator(
                 it.copy(
                     status = DownloadStatus.COMPLETED,
                     progress = 100f,
-                    etaSeconds = 0L,
+                    speedText = "",
+                    etaText = "",
                     statusLine = primary.displayPath,
                     publicDisplayPath = primary.displayPath,
                     publicUriString = primary.uriString,
@@ -245,7 +247,7 @@ class DownloadQueueCoordinator(
                 )
             }
 
-            val formatTag = task.config.specificFormatId ?: task.config.qualityPreset.labelEn
+            val formatTag = task.config.specificFormatId ?: task.config.qualityPreset.shortTag
             savedFiles.forEach { saved ->
                 recordSavedFileToHistory(
                     title = if (savedFiles.size == 1) task.config.title else saved.fileName,

@@ -219,6 +219,28 @@ object StorageHelper {
         return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
     }
 
+    fun calculateTempCacheBytes(context: Context): Long {
+        val targets = listOf("studio_work", "studio_out", "studio_merge")
+        var total = 0L
+        context.cacheDir.listFiles()?.forEach { f ->
+            if (f.name in targets || f.name.startsWith("dl_") || f.name.startsWith("sub_") || f.name.startsWith("cover_")) {
+                total += f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            }
+        }
+        return total
+    }
+
+    fun clearTempCache(context: Context): Long {
+        val before = calculateTempCacheBytes(context)
+        val targets = listOf("studio_work", "studio_out", "studio_merge")
+        context.cacheDir.listFiles()?.forEach { f ->
+            if (f.name in targets || f.name.startsWith("dl_") || f.name.startsWith("sub_") || f.name.startsWith("cover_")) {
+                f.deleteRecursively()
+            }
+        }
+        return before
+    }
+
     private fun uniqueFile(dir: File, name: String): File {
         var candidate = File(dir, name)
         if (!candidate.exists()) return candidate

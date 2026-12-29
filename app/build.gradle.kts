@@ -11,19 +11,25 @@ android {
 
     defaultConfig {
         applicationId = "com.itsmhmod.nazzel"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
+    }
 
-        // Optimized for Samsung Galaxy A35 5G and modern 64-bit ARM Android phones
-        ndk {
-            abiFilters += listOf("arm64-v8a")
+    // Build both a lean arm64-v8a APK (for Samsung A35 5G & modern phones)
+    // and a Universal APK (for any Android phone/tablet)
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
         }
     }
 
@@ -34,7 +40,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign with debug key so APK installs directly on device without extra signing steps
             signingConfig = signingConfigs.getByName("debug")
         }
         debug {
@@ -57,8 +62,6 @@ android {
     }
 
     packaging {
-        // Required by youtubedl-android so libpython.so, libffmpeg.so, libffprobe.so, libqjs.so
-        // are extracted to nativeLibraryDir and executable by ProcessBuilder
         jniLibs {
             useLegacyPackaging = true
         }
@@ -90,15 +93,14 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
-    // Image loading for thumbnails & HD Cover Grabber
+    // Image loading
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // Core Media Engines: yt-dlp (Python + QuickJS), FFmpeg 7.1.1 + FFprobe, aria2c
+    // Media Engines: yt-dlp (Python + QuickJS), FFmpeg 7.1.1 + FFprobe, aria2c
     val youtubedlAndroid = "0.18.1"
     implementation("io.github.junkfood02.youtubedl-android:library:$youtubedlAndroid")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedlAndroid")
     implementation("io.github.junkfood02.youtubedl-android:aria2c:$youtubedlAndroid")
 
-    // Unit testing
     testImplementation("junit:junit:4.13.2")
 }

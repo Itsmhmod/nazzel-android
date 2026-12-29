@@ -92,6 +92,15 @@ private enum class ActiveStudioTool {
     CONVERTER, MERGER, PLAYLIST_CALC, TRANSCRIPT, COVER, FFPROBE
 }
 
+private data class StudioTileSpec(
+    val tool: ActiveStudioTool,
+    val title: String,
+    val desc: String,
+    val badge: String,
+    val icon: ImageVector,
+    val accent: Color
+)
+
 @Composable
 fun StudioScreen(
     viewModel: NazzelViewModel,
@@ -102,6 +111,15 @@ fun StudioScreen(
     val studio by viewModel.studioState.collectAsState()
     var activeTool by rememberSaveable { mutableStateOf<ActiveStudioTool?>(null) }
 
+    val tiles = listOf(
+        StudioTileSpec(ActiveStudioTool.CONVERTER, strings.toolConverter, strings.toolConverterDesc, "100% Offline", Icons.Rounded.Transform, Color(0xFFF59E0B)),
+        StudioTileSpec(ActiveStudioTool.MERGER, strings.toolMerger, strings.toolMergerDesc, "100% Offline", Icons.Rounded.Merge, Color(0xFF10B981)),
+        StudioTileSpec(ActiveStudioTool.PLAYLIST_CALC, strings.toolPlaylistCalc, strings.toolPlaylistCalcDesc, "yt-dlp", Icons.Rounded.Calculate, Color(0xFF38BDF8)),
+        StudioTileSpec(ActiveStudioTool.TRANSCRIPT, strings.toolTranscript, strings.toolTranscriptDesc, "SRT / TXT", Icons.Rounded.Description, Color(0xFFA855F7)),
+        StudioTileSpec(ActiveStudioTool.COVER, strings.toolCover, strings.toolCoverDesc, "HD Art", Icons.Rounded.Image, Color(0xFFF43F5E)),
+        StudioTileSpec(ActiveStudioTool.FFPROBE, strings.toolProbe, strings.toolProbeDesc, "100% Offline", Icons.Rounded.Info, Color(0xFF6366F1))
+    )
+
     AnimatedContent(
         targetState = activeTool,
         transitionSpec = {
@@ -111,87 +129,52 @@ fun StudioScreen(
         label = "studioToolTransition"
     ) { currentTool ->
         if (currentTool == null) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(strings.studioTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        Text(strings.studioSubtitle, color = colors.muted, fontSize = 12.sp)
-                    }
+            androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val columns = when {
+                    maxWidth < 340.dp -> 1
+                    maxWidth < 700.dp -> 2
+                    else -> 3
                 }
+                val rows = tiles.chunked(columns)
 
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StudioGridTile(
-                            title = strings.toolConverter,
-                            desc = strings.toolConverterDesc,
-                            badge = "100% Offline",
-                            icon = Icons.Rounded.Transform,
-                            tileAccent = Color(0xFFF59E0B),
-                            modifier = Modifier.weight(1f),
-                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.CONVERTER }
-                        )
-                        StudioGridTile(
-                            title = strings.toolMerger,
-                            desc = strings.toolMergerDesc,
-                            badge = "100% Offline",
-                            icon = Icons.Rounded.Merge,
-                            tileAccent = Color(0xFF10B981),
-                            modifier = Modifier.weight(1f),
-                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.MERGER }
-                        )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(strings.studioTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                            Text(strings.studioSubtitle, color = colors.muted, fontSize = 12.sp)
+                        }
                     }
-                }
 
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StudioGridTile(
-                            title = strings.toolPlaylistCalc,
-                            desc = strings.toolPlaylistCalcDesc,
-                            badge = "yt-dlp",
-                            icon = Icons.Rounded.Calculate,
-                            tileAccent = Color(0xFF38BDF8),
-                            modifier = Modifier.weight(1f),
-                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.PLAYLIST_CALC }
-                        )
-                        StudioGridTile(
-                            title = strings.toolTranscript,
-                            desc = strings.toolTranscriptDesc,
-                            badge = "SRT / TXT",
-                            icon = Icons.Rounded.Description,
-                            tileAccent = Color(0xFFA855F7),
-                            modifier = Modifier.weight(1f),
-                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.TRANSCRIPT }
-                        )
+                    rows.forEach { rowTiles ->
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowTiles.forEach { spec ->
+                                    StudioGridTile(
+                                        title = spec.title,
+                                        desc = spec.desc,
+                                        badge = spec.badge,
+                                        icon = spec.icon,
+                                        tileAccent = spec.accent,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { viewModel.clearStudioResult(); activeTool = spec.tool }
+                                    )
+                                }
+                                repeat(columns - rowTiles.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
-                }
 
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StudioGridTile(
-                            title = strings.toolCover,
-                            desc = strings.toolCoverDesc,
-                            badge = "HD Art",
-                            icon = Icons.Rounded.Image,
-                            tileAccent = Color(0xFFF43F5E),
-                            modifier = Modifier.weight(1f),
-                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.COVER }
-                        )
-                        StudioGridTile(
-                            title = strings.toolProbe,
-                            desc = strings.toolProbeDesc,
-                            badge = "100% Offline",
-                            icon = Icons.Rounded.Info,
-                            tileAccent = Color(0xFF6366F1),
-                            modifier = Modifier.weight(1f),
-                            onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.FFPROBE }
-                        )
-                    }
+                    item { Spacer(Modifier.height(14.dp)) }
                 }
-                item { Spacer(Modifier.height(16.dp)) }
             }
         } else {
             val toolTitle = when (currentTool) {
@@ -297,31 +280,41 @@ private fun StudioGridTile(
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(tileAccent.copy(alpha = 0.16f))
+                    .border(1.dp, tileAccent.copy(alpha = 0.35f), RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(tileAccent.copy(alpha = 0.16f))
-                        .border(1.dp, tileAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = null, tint = tileAccent, modifier = Modifier.size(20.dp))
-                }
-                StatusPill(
-                    text = badge,
-                    dotColor = tileAccent,
-                    backgroundColor = tileAccent.copy(alpha = 0.13f)
+                Icon(icon, contentDescription = null, tint = tileAccent, modifier = Modifier.size(21.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    title,
+                    color = colors.text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    desc,
+                    color = colors.muted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(title, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(desc, color = colors.muted, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            StatusPill(
+                text = badge,
+                dotColor = tileAccent,
+                backgroundColor = tileAccent.copy(alpha = 0.13f)
+            )
         }
     }
 }

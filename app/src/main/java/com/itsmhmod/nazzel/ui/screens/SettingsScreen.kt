@@ -216,7 +216,46 @@ fun SettingsScreen(
             }
         }
 
-        // 6. About
+        // 6. Storage & Cache Cleanup
+        item {
+            var cacheLabel by remember { mutableStateOf(viewModel.getCacheSizeText()) }
+            NazzelCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (settings.language == AppLanguage.ARABIC) "التخزين والملفات المؤقتة" else "Storage & Temp Cache",
+                            color = colors.text,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            if (settings.language == AppLanguage.ARABIC) "الملفات المؤقتة: $cacheLabel · الحفظ في Downloads/Nazzel" else "Temp cache: $cacheLabel · Saved in Downloads/Nazzel",
+                            color = colors.muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.clearTempCache()
+                            cacheLabel = viewModel.getCacheSizeText()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            if (settings.language == AppLanguage.ARABIC) "تنظيف" else "Clean",
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // 7. About
         item {
             NazzelCard {
                 Row(
@@ -226,7 +265,7 @@ fun SettingsScreen(
                 ) {
                     Text(strings.aboutSection, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     StatusPill(
-                        text = "v${BuildConfig.VERSION_NAME} · arm64",
+                        text = "v${BuildConfig.VERSION_NAME}",
                         dotColor = colors.accent,
                         backgroundColor = colors.accentSoft
                     )
@@ -288,9 +327,16 @@ private fun ThemeOptionCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (selected) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(13.dp))
                 }
-                Text(name, color = colors.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    name,
+                    color = colors.text,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
             }
         }
     }

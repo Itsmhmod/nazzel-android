@@ -11,11 +11,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -23,8 +21,10 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * 100% Offline FFmpeg & FFprobe Media Tools Studio powered by the bundled FFmpeg 7.1.1 native binaries.
- * Faithfully mirrors Nazzel Desktop's MediaToolsService.ts & FfprobeRunner.ts.
+ * 100% Offline FFmpeg 7.1.1 & FFprobe Media Tools Studio.
+ * - Uses yuv420p + faststart so every MP4 plays reliably in WhatsApp, Telegram, Instagram & Samsung Gallery.
+ * - Probes audio streams before applying atempo filters so silent videos never crash.
+ * - Lossless merge (-c copy) with automatic re-encode fallback when clips have mismatched codecs.
  */
 class FfmpegStudioService(
     private val appContext: Context,
@@ -110,6 +110,9 @@ class FfmpegStudioService(
         var outFile: File? = null
 
         try {
+            val probe = runCatching { probeFile(inputFile) }.getOrNull()
+            val hasAudio = probe?.streams?.any { it.codecType == "audio" } ?: true
+
             var ext = ".mp4"
             var suffix = "_converted"
             val encodeArgs = mutableListOf<String>()
@@ -123,7 +126,11 @@ class FfmpegStudioService(
                 StudioOperation.TO_MP4 -> {
                     ext = ".mp4"
                     suffix = "_mp4"
-                    encodeArgs += listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac")
+                    encodeArgs += listOf(
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart"
+                    )
+                    if (hasAudio) encodeArgs += listOf("-c:a", "aac", "-b:a", "128k") else encodeArgs += "-an"
                 }
                 StudioOperation.COMPRESS -> {
                     ext = ".mp4"
@@ -131,27 +138,28 @@ class FfmpegStudioService(
                     encodeArgs += listOf(
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
                         "-vf", "scale='min(1280,iw)':-2",
-                        "-c:a", "aac", "-b:a", "128k"
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart"
                     )
+                    if (hasAudio) encodeArgs += listOf("-c:a", "aac", "-b:a", "128k") else encodeArgs += "-an"
                 }
                 StudioOperation.TARGET_SIZE -> {
                     ext = ".mp4"
                     val targetMb = targetSizeMb.coerceIn(1.0, 2000.0)
                     suffix = "_${targetMb.roundToInt()}mb"
-                    val probedDuration = runCatching { probeFile(inputFile).durationSec }.getOrNull() ?: 60.0
-                    val durationSec = max(1.0, probedDuration)
-                    val audioKbps = if (targetMb <= 10.0) 64 else 96
-                    val totalKbps = (targetMb * 8192.0 * 0.92) / durationSec
-                    val videoKbps = max(100, (totalKbps - audioKbps).toInt())
-                    onStatus("Target ${targetMb.roundToInt()} MB → Video ${videoKbps}kbps + Audio ${audioKbps}kbps")
+                    val durationSec = max(1.0, probe?.durationSec ?: 60.0)
+                    val audioKbps = if (!hasAudio) 0 else if (targetMb <= 10.0) 64 else 96
+                    val totalKbps = (targetMb * 8192.0 * 0.90) / durationSec
+                    val videoKbps = max(120, (totalKbps - audioKbps).toInt())
+                    onStatus("Target ${targetMb.roundToInt()} MB → Video ${videoKbps}kbps")
                     encodeArgs += listOf(
                         "-c:v", "libx264", "-preset", "veryfast",
                         "-b:v", "${videoKbps}k",
                         "-maxrate", "${videoKbps}k",
                         "-bufsize", "${videoKbps * 2}k",
                         "-vf", "scale='min(1280,iw)':-2",
-                        "-c:a", "aac", "-b:a", "${audioKbps}k"
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart"
                     )
+                    if (hasAudio) encodeArgs += listOf("-c:a", "aac", "-b:a", "${audioKbps}k") else encodeArgs += "-an"
                 }
                 StudioOperation.TO_GIF -> {
                     ext = ".gif"
@@ -161,36 +169,45 @@ class FfmpegStudioService(
                 StudioOperation.MUTE -> {
                     ext = ".mp4"
                     suffix = "_muted"
-                    encodeArgs += listOf("-c:v", "copy", "-an")
+                    encodeArgs += listOf("-c:v", "copy", "-an", "-movflags", "+faststart")
                 }
                 StudioOperation.SPEED_1_5X -> {
                     ext = ".mp4"
                     suffix = "_1.5x"
                     encodeArgs += listOf(
                         "-filter:v", "setpts=PTS/1.5",
-                        "-filter:a", "atempo=1.5",
-                        "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"
+                        "-c:v", "libx264", "-preset", "veryfast",
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart"
                     )
+                    if (hasAudio) {
+                        encodeArgs += listOf("-filter:a", "atempo=1.5", "-c:a", "aac")
+                    } else {
+                        encodeArgs += "-an"
+                    }
                 }
                 StudioOperation.SPEED_2X -> {
                     ext = ".mp4"
                     suffix = "_2.0x"
                     encodeArgs += listOf(
                         "-filter:v", "setpts=PTS/2.0",
-                        "-filter:a", "atempo=2.0",
-                        "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"
+                        "-c:v", "libx264", "-preset", "veryfast",
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart"
                     )
+                    if (hasAudio) {
+                        encodeArgs += listOf("-filter:a", "atempo=2.0", "-c:a", "aac")
+                    } else {
+                        encodeArgs += "-an"
+                    }
                 }
             }
 
             val finalName = "${StorageHelper.sanitizeFileName(origName)}${suffix}_${System.currentTimeMillis() % 10000}$ext"
             outFile = File(outDir, finalName)
 
-            val args = mutableListOf("-y")
+            val args = mutableListOf("-y", "-i", inputFile.absolutePath)
             if (startTime.trim().isNotEmpty() && timeRegex.matches(startTime.trim())) {
                 args += listOf("-ss", startTime.trim())
             }
-            args += listOf("-i", inputFile.absolutePath)
             if (endTime.trim().isNotEmpty() && timeRegex.matches(endTime.trim())) {
                 args += listOf("-to", endTime.trim())
             }
@@ -242,10 +259,26 @@ class FfmpegStudioService(
             listFile.writeText(concatContent, Charsets.UTF_8)
 
             onStatus("Merging losslessly (stream copy)...")
-            runFfmpeg(
-                listOf("-y", "-f", "concat", "-safe", "0", "-i", listFile.absolutePath, "-c", "copy", outFile.absolutePath),
-                onStatus
-            )
+            val losslessOk = runCatching {
+                runFfmpeg(
+                    listOf("-y", "-f", "concat", "-safe", "0", "-i", listFile.absolutePath, "-c", "copy", "-movflags", "+faststart", outFile.absolutePath),
+                    onStatus
+                )
+                true
+            }.getOrDefault(false)
+
+            if (!losslessOk || !outFile.exists() || outFile.length() == 0L) {
+                onStatus("Different codecs detected — normalizing & merging...")
+                runFfmpeg(
+                    listOf(
+                        "-y", "-f", "concat", "-safe", "0", "-i", listFile.absolutePath,
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                        "-movflags", "+faststart", outFile.absolutePath
+                    ),
+                    onStatus
+                )
+            }
 
             StorageHelper.saveToPublicDownloads(
                 context = appContext,

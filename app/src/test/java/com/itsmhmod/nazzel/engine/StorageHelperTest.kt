@@ -46,4 +46,24 @@ class StorageHelperTest {
             YtDlpService.extractCleanError(stderr)
         )
     }
+
+    @Test
+    fun parseProgressLineExtractsSpeedSizeAndEta() {
+        val parsed = YtDlpService.parseProgressLine(
+            68.4f,
+            12L,
+            "[download]  68.4% of ~ 48.50MiB at  4.21MiB/s ETA 00:12"
+        )
+        assertEquals(68.4f, parsed.percent, 0.01f)
+        assertEquals("4.21MiB/s", parsed.speedText)
+        assertEquals("48.50MiB", parsed.totalSizeText)
+        assertEquals("00:12", parsed.etaText)
+        assertEquals(false, parsed.isPostProcessing)
+    }
+
+    @Test
+    fun sanitizeFileNamePreservesArabicText() {
+        val arabic = "وَبَشِّرِ الصَّابِرِينَ | تلاوة خاشعة"
+        assertEquals("وَبَشِّرِ الصَّابِرِينَ _ تلاوة خاشعة", StorageHelper.sanitizeFileName(arabic))
+    }
 }

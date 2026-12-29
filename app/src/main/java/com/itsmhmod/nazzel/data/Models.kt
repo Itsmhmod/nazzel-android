@@ -16,18 +16,25 @@ enum class AppLanguage {
 }
 
 @Serializable
-enum class QualityPreset(val labelEn: String, val labelAr: String, val maxHeight: Int?, val isAudio: Boolean = false, val audioExt: String? = null) {
-    BEST("Best Available (4K/2K)", "أعلى جودة متاحة (4K/2K)", null),
-    Q2160("4K (2160p)", "4K (2160p)", 2160),
-    Q1440("2K (1440p)", "2K (1440p)", 1440),
-    Q1080("Full HD (1080p)", "Full HD (1080p)", 1080),
-    Q720("HD (720p)", "HD (720p)", 720),
-    Q480("SD (480p)", "SD (480p)", 480),
-    AUDIO_MP3("Audio MP3", "صوت MP3", null, true, "mp3"),
-    AUDIO_M4A("Audio M4A", "صوت M4A", null, true, "m4a"),
-    AUDIO_FLAC("Lossless FLAC", "صوت نقي FLAC", null, true, "flac"),
-    AUDIO_OPUS("Audio Opus", "صوت Opus", null, true, "opus"),
-    AUDIO_WAV("Lossless WAV", "صوت WAV", null, true, "wav")
+enum class QualityPreset(
+    val labelEn: String,
+    val labelAr: String,
+    val shortTag: String,
+    val maxHeight: Int?,
+    val isAudio: Boolean = false,
+    val audioExt: String? = null
+) {
+    BEST("Best Available", "أعلى جودة", "MAX", null),
+    Q2160("4K Ultra HD", "4K فائق", "4K", 2160),
+    Q1440("2K QHD", "2K عالي", "2K", 1440),
+    Q1080("1080p Full HD", "1080p FHD", "1080p", 1080),
+    Q720("720p HD", "720p HD", "720p", 720),
+    Q480("480p Saver", "480p موفر", "480p", 480),
+    AUDIO_MP3("MP3 Audio", "صوت MP3", "MP3", null, true, "mp3"),
+    AUDIO_M4A("M4A Audio", "صوت M4A", "M4A", null, true, "m4a"),
+    AUDIO_FLAC("FLAC Lossless", "FLAC نقي", "FLAC", null, true, "flac"),
+    AUDIO_OPUS("Opus Audio", "صوت Opus", "OPUS", null, true, "opus"),
+    AUDIO_WAV("WAV Lossless", "WAV خام", "WAV", null, true, "wav")
 }
 
 data class MediaFormatOption(
@@ -72,6 +79,7 @@ data class DownloadRequestConfig(
     val thumbnail: String?,
     val qualityPreset: QualityPreset = QualityPreset.Q1080,
     val specificFormatId: String? = null,
+    val specificFormatIsAudioOnly: Boolean = false,
     val sponsorBlock: Boolean = false,
     val embedSubtitles: Boolean = false,
     val subtitleLangs: String = "ar,en",
@@ -90,14 +98,23 @@ enum class DownloadStatus {
     CANCELED
 }
 
+data class ParsedProgress(
+    val percent: Float = -1f,
+    val speedText: String = "",
+    val totalSizeText: String = "",
+    val etaText: String = "",
+    val isPostProcessing: Boolean = false
+)
+
 data class DownloadTask(
     val id: String,
     val config: DownloadRequestConfig,
     val status: DownloadStatus = DownloadStatus.QUEUED,
     val progress: Float = 0f,
-    val etaSeconds: Long = -1L,
+    val speedText: String = "",
+    val totalSizeText: String = "",
+    val etaText: String = "",
     val statusLine: String = "",
-    val outputPath: String? = null,
     val publicDisplayPath: String? = null,
     val publicUriString: String? = null,
     val fileSizeBytes: Long = 0L,
@@ -130,7 +147,7 @@ data class AppSettings(
     val splitChapters: Boolean = false,
     val useAria2c: Boolean = false,
     val numberedPlaylistFolders: Boolean = true,
-    val useNightlyChannel: Boolean = false,
+    val useNightlyChannel: Boolean = true,
     val lastYtDlpAutoUpdateMs: Long = 0L,
     val cookiesContent: String = ""
 )
@@ -160,15 +177,15 @@ enum class StudioOperation(
         "compress",
         "Smart Compress",
         "ضغط ذكي للفيديو",
-        "Balanced 720p H.264 shrink",
+        "Balanced 720p H.264 shrink for sharing",
         "تقليل الحجم مع الحفاظ على الوضوح"
     ),
     TO_MP4(
         "to-mp4",
         "Convert to MP4",
         "تحويل إلى MP4",
-        "Universal H.264 + AAC compatibility",
-        "تحويل لصيغة متوافقة مع كل الأجهزة"
+        "Universal H.264 + AAC (WhatsApp/Gallery ready)",
+        "تحويل لصيغة متوافقة مع واتساب وكل الأجهزة"
     ),
     TO_GIF(
         "to-gif",

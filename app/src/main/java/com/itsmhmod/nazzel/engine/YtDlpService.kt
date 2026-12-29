@@ -4,6 +4,7 @@ import android.content.Context
 import com.itsmhmod.nazzel.data.DownloadRequestConfig
 import com.itsmhmod.nazzel.data.MediaFormatOption
 import com.itsmhmod.nazzel.data.MediaInfo
+import com.itsmhmod.nazzel.data.ParsedProgress
 import com.itsmhmod.nazzel.data.PlaylistCalcResult
 import com.itsmhmod.nazzel.data.PlaylistEntry
 import com.itsmhmod.nazzel.data.TranscriptResult
@@ -17,7 +18,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -36,6 +36,9 @@ class YtDlpService(
 
     companion object {
         private const val CACHE_TTL_MS = 10 * 60 * 1000L // 10 minutes
+        private val SPEED_RE = Regex("""at\s+([0-9.]+[KMGTP]?i?B/s)""")
+        private val SIZE_RE = Regex("""of\s+~?\s*([0-9.]+[KMGTP]?i?B)""")
+        private val ETA_RE = Regex("""ETA\s+([0-9:]+)""")
 
         fun extractCleanError(raw: String?): String {
             if (raw.isNullOrBlank()) return "Operation failed"
@@ -49,6 +52,32 @@ class YtDlpService(
             }
             return (nonWarning.lastOrNull() ?: lines.lastOrNull() ?: "Operation failed").take(260)
         }
+
+        fun parseProgressLine(progress: Float, etaSec: Long, line: String): ParsedProgress {
+            val isPost = line.contains("[Merger]", true) ||
+                line.contains("[ExtractAudio]", true) ||
+                line.contains("[EmbedSubtitle]", true) ||
+                line.contains("[SponsorBlock]", true) ||
+                line.contains("[Metadata]", true) ||
+                line.contains("[EmbedThumbnail]", true) ||
+                line.contains("[Fixup", true)
+
+            val speed = SPEED_RE.find(line)?.groupValues?.getOrNull(1).orEmpty()
+            val size = SIZE_RE.find(line)?.groupValues?.getOrNull(1).orEmpty()
+            val eta = ETA_RE.find(line)?.groupValues?.getOrNull(1)
+                ?: if (etaSec > 0) StorageHelper.formatDuration(etaSec.toDouble()) else ""
+
+            return ParsedProgress(
+                percent = if (progress in 0f..100f) progress else -1f,
+                speedText = speed,
+                totalSizeText = size,
+                etaText = eta,
+                isPostProcessing = isPost
+            )
+        }
+
+        fun isTikTokUrl(url: String): Boolean =
+            url.contains("tiktok.com", ignoreCase = true)
     }
 
     private fun prepareCookiesFile(cookiesContent: String): File? {
@@ -73,23 +102,36 @@ class YtDlpService(
             if (!engineManager.initialize()) {
                 throw IllegalStateException("Media engine failed to initialize")
             }
-            val req = YoutubeDLRequest(cleanUrl).apply {
+
+            fun buildReq(tikTokFallback: Boolean): YoutubeDLRequest = YoutubeDLRequest(cleanUrl).apply {
                 addOption("--dump-single-json")
                 addOption("--flat-playlist")
                 addOption("--no-warnings")
                 addOption("--skip-download")
                 addOption("--no-check-certificates")
-                addOption("--socket-timeout", "15")
+                addOption("--socket-timeout", "18")
+                if (tikTokFallback) {
+                    addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
+                }
                 prepareCookiesFile(cookiesContent)?.let {
                     addOption("--cookies", it.absolutePath)
                 }
             }
 
             val resp = try {
-                YoutubeDL.getInstance().execute(req)
-            } catch (e: Exception) {
-                throw IllegalStateException(extractCleanError(e.message))
+                YoutubeDL.getInstance().execute(buildReq(tikTokFallback = false))
+            } catch (firstErr: Exception) {
+                if (isTikTokUrl(cleanUrl)) {
+                    try {
+                        YoutubeDL.getInstance().execute(buildReq(tikTokFallback = true))
+                    } catch (secondErr: Exception) {
+                        throw IllegalStateException(extractCleanError(secondErr.message ?: firstErr.message))
+                    }
+                } else {
+                    throw IllegalStateException(extractCleanError(firstErr.message))
+                }
             }
+
             val rawOut = resp.out?.trim().orEmpty()
             val jsonLine = rawOut.lineSequence()
                 .map { it.trim() }
@@ -101,8 +143,7 @@ class YtDlpService(
             synchronized(cacheLock) {
                 metadataCache[cleanUrl] = System.currentTimeMillis() to info
                 if (metadataCache.size > 24) {
-                    val oldestKey = metadataCache.keys.firstOrNull()
-                    if (oldestKey != null) metadataCache.remove(oldestKey)
+                    metadataCache.keys.firstOrNull()?.let { metadataCache.remove(it) }
                 }
             }
             info
@@ -166,7 +207,6 @@ class YtDlpService(
             )
         }
 
-        // Single video: parse detected formats with real sizes
         val rawFormats = (root["formats"] as? JsonArray).orEmpty()
         val bestAudioSize = rawFormats.mapNotNull { it as? JsonObject }
             .filter {
@@ -197,7 +237,8 @@ class YtDlpService(
             val hasVideo = vcodec != null && vcodec != "none" && height != null && height >= 144
             val hasAudio = acodec != null && acodec != "none"
 
-            if (hasVideo && height != null) {
+            if (hasVideo) {
+                val h = height!!
                 val estimatedTotal = when {
                     rawSize == null -> null
                     hasAudio -> rawSize
@@ -207,23 +248,23 @@ class YtDlpService(
                 val fpsLabel = if (fps != null && fps >= 48) " ${fps}fps" else ""
                 val option = MediaFormatOption(
                     formatId = fid,
-                    label = "${height}p$fpsLabel · ${ext.uppercase()}",
+                    label = "${h}p$fpsLabel · ${ext.uppercase()}",
                     ext = ext,
-                    height = height,
+                    height = h,
                     fps = fps,
                     filesizeBytes = estimatedTotal,
                     vcodec = vcodec,
                     acodec = acodec,
                     isAudioOnly = false
                 )
-                val existing = videoByHeight[height]
+                val existing = videoByHeight[h]
                 val preferNew = existing == null ||
                     (ext == "mp4" && existing.ext != "mp4") ||
                     ((fps ?: 0) > (existing.fps ?: 0))
                 if (preferNew) {
-                    videoByHeight[height] = option
+                    videoByHeight[h] = option
                 }
-            } else if (!hasVideo && hasAudio) {
+            } else if (hasAudio) {
                 val abr = f["abr"]?.jsonPrimitive?.doubleOrNull?.toInt()
                 val abrLabel = if (abr != null && abr > 0) "${abr}kbps" else "Audio"
                 audioOptions.add(
@@ -287,7 +328,7 @@ class YtDlpService(
         config: DownloadRequestConfig,
         processId: String,
         cookiesContent: String = "",
-        onProgress: (progress: Float, etaSec: Long, line: String) -> Unit
+        onProgress: (ParsedProgress, String) -> Unit
     ): List<SavedPublicFile> = withContext(Dispatchers.IO) {
         if (!engineManager.initialize()) {
             throw IllegalStateException("Media engine failed to initialize")
@@ -308,16 +349,24 @@ class YtDlpService(
                 addOption("--no-mtime")
                 addOption("--no-warnings")
                 addOption("--newline")
-                addOption("--restrict-filenames")
+                addOption("--windows-filenames")
+                addOption("--trim-filenames", "120")
                 addOption("--concurrent-fragments", "4")
                 addOption("--retries", "3")
                 addOption("--fragment-retries", "3")
-                addOption("-o", "${workDir.absolutePath}/$prefix%(title).80s.%(ext)s")
+                addOption("--no-check-certificates")
+                // Preserve full Arabic & Unicode titles safely
+                addOption("-o", "${workDir.absolutePath}/$prefix%(title).90s.%(ext)s")
 
                 val specific = config.specificFormatId
                 if (!specific.isNullOrBlank()) {
-                    addOption("-f", "$specific+bestaudio/$specific/best")
-                    addOption("--merge-output-format", "mp4")
+                    if (config.specificFormatIsAudioOnly) {
+                        addOption("-f", specific)
+                        addOption("--add-metadata")
+                    } else {
+                        addOption("-f", "$specific+bestaudio/$specific/best")
+                        addOption("--merge-output-format", "mp4")
+                    }
                 } else if (config.qualityPreset.isAudio) {
                     val audioExt = config.qualityPreset.audioExt ?: "mp3"
                     addOption("-x")
@@ -341,7 +390,7 @@ class YtDlpService(
                 if (config.sponsorBlock) {
                     addOption("--sponsorblock-remove", "sponsor,selfpromo,interaction")
                 }
-                if (config.embedSubtitles && !config.qualityPreset.isAudio) {
+                if (config.embedSubtitles && !config.qualityPreset.isAudio && !config.specificFormatIsAudioOnly) {
                     addOption("--write-subs")
                     addOption("--write-auto-subs")
                     addOption("--sub-langs", config.subtitleLangs)
@@ -351,8 +400,12 @@ class YtDlpService(
                     addOption("--split-chapters")
                 }
                 if (config.useAria2c && engineManager.state.value.aria2cAvailable) {
+                    // Correct ProcessBuilder arguments (no shell quotes!) + cert bypass for Android bundle
                     addOption("--downloader", "libaria2c.so")
-                    addOption("--external-downloader-args", "aria2c:\"-x 8 -s 8 -k 1M\"")
+                    addOption(
+                        "--downloader-args",
+                        "aria2c:--check-certificate=false --min-split-size=1M --max-connection-per-server=8 --max-concurrent-downloads=8 --split=8 --summary-interval=1"
+                    )
                 }
                 prepareCookiesFile(cookiesContent)?.let {
                     addOption("--cookies", it.absolutePath)
@@ -360,12 +413,20 @@ class YtDlpService(
             }
 
             YoutubeDL.getInstance().execute(req, processId) { progress, etaInSeconds, line ->
-                onProgress(progress, etaInSeconds, line)
+                onProgress(parseProgressLine(progress, etaInSeconds, line), line)
             }
 
-            // Collect downloaded files (ignoring partial/temp files)
             val outputFiles = workDir.walkTopDown()
-                .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".temp") }
+                .filter {
+                    it.isFile &&
+                        !it.name.endsWith(".part") &&
+                        !it.name.endsWith(".ytdl") &&
+                        !it.name.endsWith(".temp") &&
+                        !it.name.endsWith(".webp") &&
+                        !it.name.endsWith(".jpg") &&
+                        !it.name.endsWith(".vtt") &&
+                        !it.name.endsWith(".srt")
+                }
                 .sortedByDescending { it.length() }
                 .toList()
 
@@ -438,6 +499,7 @@ class YtDlpService(
             val req = YoutubeDLRequest(url.trim()).apply {
                 addOption("--no-playlist")
                 addOption("--skip-download")
+                addOption("--no-warnings")
                 addOption("--write-subs")
                 addOption("--write-auto-subs")
                 addOption("--sub-langs", "$langPreference,en-orig,ar-orig")
@@ -480,7 +542,7 @@ class YtDlpService(
                 val conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15_000
                     readTimeout = 20_000
-                    setRequestProperty("User-Agent", "Nazzel-Mobile/1.0")
+                    setRequestProperty("User-Agent", "Nazzel-Mobile/2.0")
                 }
                 conn.inputStream.use { input ->
                     tmp.outputStream().use { output -> input.copyTo(output) }
