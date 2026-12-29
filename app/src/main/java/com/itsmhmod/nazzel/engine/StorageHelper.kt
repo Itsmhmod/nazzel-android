@@ -34,6 +34,19 @@ object StorageHelper {
         return cleaned.ifBlank { fallback }
     }
 
+    /**
+     * Strips #hashtags (Arabic & English) and noisy trailing separators from social titles
+     * while preserving meaningful text. Falls back to original trimmed string if empty.
+     */
+    fun stripHashtagsAndNoise(raw: String): String {
+        val stripped = raw
+            .replace(Regex("#[\\p{L}\\p{N}_]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('|', '-', '·', '•', '_', ' ')
+        return stripped.ifBlank { raw.trim() }
+    }
+
     fun guessMimeType(fileName: String): String {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return when (ext) {
@@ -56,9 +69,12 @@ object StorageHelper {
     }
 
     /**
-     * Saves a local work file into the user's public Downloads/Nazzel (or Downloads/Nazzel/<subfolder>)
-     * using MediaStore on Android 10+ (zero broad storage permissions needed on Samsung A35 5G)
-     * or direct Downloads folder on Android 8-9.
+     * Saves media into the appropriate public MediaStore collection so videos & covers appear
+     * IMMEDIATELY in Samsung Gallery, WhatsApp, and Music players:
+     * - Video files -> Movies/Nazzel (MediaStore.Video)
+     * - Audio files -> Music/Nazzel (MediaStore.Audio)
+     * - Image files -> Pictures/Nazzel (MediaStore.Images)
+     * - Other files -> Downloads/Nazzel (MediaStore.Downloads)
      */
     fun saveToPublicDownloads(
         context: Context,
@@ -70,9 +86,20 @@ object StorageHelper {
         val mime = guessMimeType(safeName)
         val safeSub = subfolder?.let { sanitizeFileName(it, "Playlist") }?.takeIf { it.isNotBlank() }
 
+        val (baseEnvDir, collectionUri) = when {
+            mime.startsWith("video/") -> Environment.DIRECTORY_MOVIES to MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("audio/") -> Environment.DIRECTORY_MUSIC to MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("image/") -> Environment.DIRECTORY_PICTURES to MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            else -> Environment.DIRECTORY_DOWNLOADS to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Files.getContentUri("external")
+            }
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val relPath = buildString {
-                append(Environment.DIRECTORY_DOWNLOADS)
+                append(baseEnvDir)
                 append("/Nazzel")
                 if (safeSub != null) {
                     append("/")
@@ -86,7 +113,7 @@ object StorageHelper {
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            val uri = resolver.insert(collectionUri, values)
                 ?: throw IllegalStateException("Failed to create MediaStore entry for $safeName")
 
             try {
@@ -113,13 +140,21 @@ object StorageHelper {
                 throw e
             }
         } else {
-            val baseDir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                if (safeSub != null) "Nazzel/$safeSub" else "Nazzel"
-            )
-            if (!baseDir.exists()) baseDir.mkdirs()
-            val target = uniqueFile(baseDir, safeName)
-            sourceFile.copyTo(target, overwrite = true)
+            val subPath = if (safeSub != null) "Nazzel/$safeSub" else "Nazzel"
+            val publicDir = File(Environment.getExternalStoragePublicDirectory(baseEnvDir), subPath)
+            val target = runCatching {
+                if (!publicDir.exists()) publicDir.mkdirs()
+                val dest = uniqueFile(publicDir, safeName)
+                sourceFile.copyTo(dest, overwrite = true)
+                dest
+            }.getOrElse {
+                val appExtBase = context.getExternalFilesDir(baseEnvDir) ?: context.filesDir
+                val fallbackDir = File(appExtBase, subPath).apply { mkdirs() }
+                val dest = uniqueFile(fallbackDir, safeName)
+                sourceFile.copyTo(dest, overwrite = true)
+                dest
+            }
+            android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
             return SavedPublicFile(
                 uriString = uri.toString(),

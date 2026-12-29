@@ -219,12 +219,34 @@ fun StudioScreen(
                         NazzelCard(accentGlow = true) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.accent)
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(strings.processingOffline, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     if (studio.statusText.isNotBlank()) {
                                         Text(studio.statusText, color = colors.muted, fontSize = 11.sp)
                                     }
                                 }
+                                if (studio.progress in 0.01f..1f) {
+                                    Text(
+                                        "${(studio.progress * 100).toInt()}%",
+                                        color = colors.accent,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                            if (studio.progress in 0.01f..1f) {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { studio.progress },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                                    color = colors.accent,
+                                    trackColor = colors.surface2
+                                )
+                            } else {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                                    color = colors.accent,
+                                    trackColor = colors.surface2
+                                )
                             }
                         }
                     }
@@ -245,7 +267,12 @@ fun StudioScreen(
 
                 if (studio.lastSavedFile != null) {
                     item {
-                        SavedOutputBanner(studio.lastSavedFile!!, strings)
+                        SavedOutputBanner(
+                            saved = studio.lastSavedFile!!,
+                            originalBytes = studio.lastOriginalBytes,
+                            isArabic = language == AppLanguage.ARABIC,
+                            strings = strings
+                        )
                     }
                 }
 
@@ -320,20 +347,42 @@ private fun StudioGridTile(
 }
 
 @Composable
-private fun SavedOutputBanner(saved: SavedPublicFile, strings: Strings) {
+private fun SavedOutputBanner(
+    saved: SavedPublicFile,
+    originalBytes: Long,
+    isArabic: Boolean,
+    strings: Strings
+) {
     val colors = LocalNazzelColors.current
     val context = LocalContext.current
+    val savingsLine = if (originalBytes > 0L && saved.fileSizeBytes > 0L && saved.fileSizeBytes < originalBytes) {
+        val pct = (((originalBytes - saved.fileSizeBytes).toDouble() / originalBytes.toDouble()) * 100.0).toInt()
+        if (isArabic) {
+            "${StorageHelper.formatBytes(originalBytes)} ← ${StorageHelper.formatBytes(saved.fileSizeBytes)} (وفّرت $pct%)"
+        } else {
+            "${StorageHelper.formatBytes(originalBytes)} → ${StorageHelper.formatBytes(saved.fileSizeBytes)} (Saved $pct%)"
+        }
+    } else null
+
     Surface(
         color = colors.successSoft,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, colors.success.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (savingsLine != null) {
+                Text(
+                    text = savingsLine,
+                    color = colors.success,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
             Text(
                 "${strings.outputSavedTo}: ${saved.displayPath} (${StorageHelper.formatBytes(saved.fileSizeBytes)})",
-                color = colors.success,
-                fontWeight = FontWeight.SemiBold,
+                color = colors.text2,
+                fontWeight = FontWeight.Medium,
                 fontSize = 12.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

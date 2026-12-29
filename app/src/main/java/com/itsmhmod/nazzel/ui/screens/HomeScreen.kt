@@ -35,12 +35,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
@@ -92,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.itsmhmod.nazzel.data.AppLanguage
 import com.itsmhmod.nazzel.data.MediaInfo
 import com.itsmhmod.nazzel.data.QualityPreset
@@ -106,6 +109,7 @@ import com.itsmhmod.nazzel.ui.components.LtrBox
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.ShimmerAnalyzeSkeleton
 import com.itsmhmod.nazzel.ui.components.bounceClick
+import com.itsmhmod.nazzel.ui.components.platformAccentColor
 import com.itsmhmod.nazzel.ui.i18n.Strings
 import com.itsmhmod.nazzel.ui.theme.LocalNazzelColors
 
@@ -179,7 +183,8 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
-                        singleLine = true,
+                        singleLine = false,
+                        maxLines = 3,
                         shape = RoundedCornerShape(18.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = colors.surface,
@@ -203,9 +208,9 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(end = 4.dp)
                             ) {
-                                if (home.urlInput.isNotEmpty()) {
+                                if (home.urlInput.isNotEmpty() || home.mediaInfo != null) {
                                     IconButton(
-                                        onClick = { viewModel.updateUrlInput("") },
+                                        onClick = { viewModel.clearUrlInput() },
                                         modifier = Modifier.size(34.dp)
                                     ) {
                                         Icon(Icons.Rounded.Clear, contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp))
@@ -243,7 +248,7 @@ fun HomeScreen(
                     )
                 }
 
-                // Balanced Action Row: Analyze | Quick Download | Options Sheet trigger
+                // Clean 2-Button Row: Analyze | Quick Download
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -254,8 +259,8 @@ fun HomeScreen(
                             keyboard?.hide()
                             viewModel.analyzeCurrentUrl()
                         },
-                        enabled = !home.analyzing && home.urlInput.isNotBlank() && engine.initialized,
-                        modifier = Modifier.weight(1.25f).heightIn(min = 50.dp),
+                        enabled = !home.analyzing && home.urlInput.isNotBlank() && engine.initialized && home.batchUrls.size < 2,
+                        modifier = Modifier.weight(1.15f).heightIn(min = 52.dp),
                         shape = RoundedCornerShape(15.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -281,7 +286,7 @@ fun HomeScreen(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 50.dp)
+                            .heightIn(min = 52.dp)
                             .bounceClick(enabled = !home.analyzing && home.urlInput.isNotBlank() && engine.initialized) {
                                 keyboard?.hide()
                                 viewModel.quickDownloadCurrentUrl()
@@ -291,35 +296,65 @@ fun HomeScreen(
                         border = BorderStroke(1.dp, colors.borderStrong)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
-                                "${strings.quickDownloadBtn} · ${home.selectedQuality.shortTag}",
+                                strings.quickDownloadBtn,
                                 color = if (home.urlInput.isNotBlank()) colors.text else colors.muted,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                // Calm Tappable Quality & Options Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        modifier = Modifier.bounceClick { showOptionsSheet = true },
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.border)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "${if (isAr) home.selectedQuality.labelAr else home.selectedQuality.labelEn} ▾",
+                                color = colors.text2,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
 
-                    // Compact Tune / Options Sheet trigger
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(colors.surface)
-                            .border(1.dp, colors.borderStrong, RoundedCornerShape(15.dp))
-                            .bounceClick { showOptionsSheet = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "Options", tint = colors.text2, modifier = Modifier.size(20.dp))
+                    val activeFlags = listOfNotNull(
+                        if (home.preferH264Compat && !home.selectedQuality.isAudio) "H.264" else null,
+                        if (home.sponsorBlock) "SponsorBlock" else null,
+                        if (home.embedSubtitles) (if (isAr) "ترجمة" else "Subs") else null
+                    )
+                    if (activeFlags.isNotEmpty()) {
+                        LtrBox {
+                            Text(
+                                text = activeFlags.joinToString(" · "),
+                                color = colors.success,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
 
@@ -343,11 +378,23 @@ fun HomeScreen(
             }
         }
 
-        // 3. Result Area: Shimmer / Single Video / Flat Playlist / Recent Downloads or Clean Guide
+        // 3. Result Area: Shimmer / Batch Multi-URL / Single Video / Flat Playlist / Recent Downloads or Clean Guide
         when {
             home.analyzing -> {
                 item(key = "shimmer_loading") {
                     ShimmerAnalyzeSkeleton()
+                }
+            }
+            home.batchUrls.size >= 2 -> {
+                item(key = "batch_urls_card") {
+                    BatchUrlsCard(
+                        urls = home.batchUrls,
+                        selectedQuality = home.selectedQuality,
+                        isAr = isAr,
+                        onRemove = viewModel::removeBatchUrl,
+                        onClear = viewModel::clearUrlInput,
+                        onDownloadAll = viewModel::enqueueBatchUrls
+                    )
                 }
             }
             info != null && !info.isPlaylist -> {
@@ -369,6 +416,7 @@ fun HomeScreen(
                     val checked = entry.id in home.selectedEntryIds
                     Surface(
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { viewModel.togglePlaylistEntry(entry.id) },
@@ -419,7 +467,9 @@ fun HomeScreen(
                 }
                 items(history.take(3), key = { "rec_${it.id}" }) { item ->
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .animateItem()
+                            .fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         color = colors.surface,
                         border = BorderStroke(1.dp, colors.border)
@@ -438,7 +488,10 @@ fun HomeScreen(
                             ) {
                                 if (!item.thumbnail.isNullOrBlank()) {
                                     AsyncImage(
-                                        model = item.thumbnail,
+                                        model = ImageRequest.Builder(context)
+                                            .data(item.thumbnail)
+                                            .crossfade(260)
+                                            .build(),
                                         contentDescription = item.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -557,10 +610,13 @@ fun HomeScreen(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SheetToggleRow(
+                        if (isAr) "توافق واتساب وإنستجرام (H.264 MP4)" else "WhatsApp & Instagram Compatibility (H.264)",
+                        home.preferH264Compat,
+                        viewModel::togglePreferH264Compat
+                    )
                     SheetToggleRow(strings.sponsorBlock, home.sponsorBlock, viewModel::toggleSponsorBlock)
                     SheetToggleRow(strings.embedSubtitles, home.embedSubtitles, viewModel::toggleEmbedSubtitles)
-                    SheetToggleRow(strings.splitChapters, home.splitChapters, viewModel::toggleSplitChapters)
-                    SheetToggleRow(strings.useAria2c, home.useAria2c, viewModel::toggleUseAria2c)
                 }
 
                 Button(
@@ -573,6 +629,107 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(16.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun BatchUrlsCard(
+    urls: List<String>,
+    selectedQuality: QualityPreset,
+    isAr: Boolean,
+    onRemove: (String) -> Unit,
+    onClear: () -> Unit,
+    onDownloadAll: () -> Unit
+) {
+    val colors = LocalNazzelColors.current
+    NazzelCard(elevated = true) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.accentSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                }
+                Column {
+                    Text(
+                        if (isAr) "تحميل جماعي (${urls.size} روابط)" else "Batch Download (${urls.size} links)",
+                        color = colors.text,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        if (isAr) "سيتم إضافتهم للطابور بجودة ${selectedQuality.labelAr}" else "All links will queue at ${selectedQuality.labelEn}",
+                        color = colors.muted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            TextButton(onClick = onClear) {
+                Text(if (isAr) "مسح" else "Clear", color = colors.muted, fontSize = 12.sp)
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            urls.forEachIndexed { idx, link ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(11.dp),
+                    color = colors.inputBg,
+                    border = BorderStroke(1.dp, colors.border)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            String.format("%02d", idx + 1),
+                            color = colors.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LtrBox(modifier = Modifier.weight(1f)) {
+                            Text(
+                                link,
+                                color = colors.text2,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { onRemove(link) },
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(Icons.Rounded.Clear, contentDescription = null, tint = colors.muted, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = onDownloadAll,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = RoundedCornerShape(15.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
+        ) {
+            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (isAr) "تحميل الكل (${urls.size}) · ${selectedQuality.shortTag}" else "Download All (${urls.size}) · ${selectedQuality.shortTag}",
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+            )
         }
     }
 }
@@ -613,17 +770,23 @@ private fun SingleMediaResultCard(
     val audioFormats = info.formats.filter { it.isAudioOnly }
 
     NazzelCard(elevated = true) {
-        // Crisp 16:9 Thumbnail with gradient scrim
+        // Crisp 16:9 Thumbnail with smooth crossfade & platform-authentic accent badge
         if (!info.thumbnail.isNullOrBlank()) {
+            val ctx = LocalContext.current
+            val platformColor = platformAccentColor(info.extractor)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(colors.inputBg)
+                    .border(1.dp, platformColor.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
             ) {
                 AsyncImage(
-                    model = info.thumbnail,
+                    model = ImageRequest.Builder(ctx)
+                        .data(info.thumbnail)
+                        .crossfade(280)
+                        .build(),
                     contentDescription = info.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -639,8 +802,12 @@ private fun SingleMediaResultCard(
                     modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(color = Color.Black.copy(alpha = 0.78f), shape = RoundedCornerShape(8.dp)) {
-                        Text(info.extractor, color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, platformColor.copy(alpha = 0.45f))
+                    ) {
+                        Text(info.extractor, color = platformColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                     if (info.durationSec != null && info.durationSec > 0) {
                         Surface(color = Color.Black.copy(alpha = 0.78f), shape = RoundedCornerShape(8.dp)) {
@@ -653,11 +820,52 @@ private fun SingleMediaResultCard(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(info.title, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (info.uploader.isNotBlank()) {
                 Text(info.uploader, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            // Editable Custom Filename before Download (with 1-tap hashtag cleaner)
+            OutlinedTextField(
+                value = home.customTitle,
+                onValueChange = viewModel::updateCustomTitle,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(if (isAr) "اسم الملف عند الحفظ" else "Save filename", fontSize = 11.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colors.inputBg,
+                    unfocusedContainerColor = colors.inputBg,
+                    focusedBorderColor = colors.accent,
+                    unfocusedBorderColor = colors.border,
+                    focusedTextColor = colors.text,
+                    unfocusedTextColor = colors.text
+                ),
+                leadingIcon = {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = colors.muted, modifier = Modifier.size(16.dp))
+                },
+                trailingIcon = {
+                    if (home.customTitle.contains("#")) {
+                        Surface(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .bounceClick { viewModel.cleanCustomTitleHashtags() },
+                            shape = RoundedCornerShape(8.dp),
+                            color = colors.accentSoft
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = colors.accent, modifier = Modifier.size(13.dp))
+                                Text(if (isAr) "تنظيف #" else "Clean #", color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            )
         }
 
         // Apple Segmented Control: Video vs Audio
@@ -771,13 +979,38 @@ private fun SingleMediaResultCard(
         }
 
         AnimatedVisibility(visible = showAdvanced) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (isAr) "قص جزء محدد أونلاين (اختياري — يحمّل الجزء المحدد فقط)" else "Online Clip Trim (optional — downloads only this segment)",
+                    color = colors.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                LtrBox(modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = home.clipStart,
+                            onValueChange = viewModel::updateClipStart,
+                            label = { Text(if (isAr) "من (00:10)" else "Start (00:10)", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        OutlinedTextField(
+                            value = home.clipEnd,
+                            onValueChange = viewModel::updateClipEnd,
+                            label = { Text(if (isAr) "إلى (01:00)" else "End (01:00)", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                    }
+                }
                 SheetToggleRow(strings.sponsorBlock, home.sponsorBlock, viewModel::toggleSponsorBlock)
                 if (modeTab == 0) {
                     SheetToggleRow(strings.embedSubtitles, home.embedSubtitles, viewModel::toggleEmbedSubtitles)
                 }
                 SheetToggleRow(strings.splitChapters, home.splitChapters, viewModel::toggleSplitChapters)
-                SheetToggleRow(strings.useAria2c, home.useAria2c, viewModel::toggleUseAria2c)
             }
         }
 

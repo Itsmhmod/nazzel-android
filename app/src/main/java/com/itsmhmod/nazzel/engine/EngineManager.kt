@@ -2,7 +2,6 @@ package com.itsmhmod.nazzel.engine
 
 import android.content.Context
 import com.itsmhmod.nazzel.data.EngineState
-import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
@@ -39,16 +38,9 @@ class EngineManager(private val appContext: Context) {
                             true
                         }.getOrDefault(false)
                     }
-                    val ariaJob = async {
-                        runCatching {
-                            Aria2c.getInstance().init(appContext)
-                            true
-                        }.getOrDefault(false)
-                    }
 
                     ytJob.await()
                     val ffmpegOk = ffJob.await()
-                    val ariaOk = ariaJob.await()
 
                     val ver = runCatching {
                         YoutubeDL.getInstance().version(appContext) ?: "installed"
@@ -64,7 +56,7 @@ class EngineManager(private val appContext: Context) {
                             ytDlpVersion = ver,
                             ffmpegAvailable = ffmpegOk && ffmpegBin != null,
                             ffprobeAvailable = ffmpegOk && ffprobeBin != null,
-                            aria2cAvailable = ariaOk,
+                            aria2cAvailable = false,
                             error = null
                         )
                     }

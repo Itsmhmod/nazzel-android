@@ -92,4 +92,49 @@ class StorageHelperTest {
         assertEquals("تيك توك يرفض الطلب مؤقتًا", tt.title)
         assertEquals(ErrorActionType.UPDATE_ENGINE, tt.actionType)
     }
+
+    @Test
+    fun extractUrlsHandlesMultiLineBatchAndDeduplicates() {
+        val text = """
+            Check these out:
+            https://youtu.be/abc12345678,
+            https://vt.tiktok.com/ZStMFsgps/
+            https://youtu.be/abc12345678
+        """.trimIndent()
+        val urls = YtDlpService.extractUrls(text)
+        assertEquals(
+            listOf("https://youtu.be/abc12345678", "https://vt.tiktok.com/ZStMFsgps/"),
+            urls
+        )
+    }
+
+    @Test
+    fun buildVideoFormatSelectorRespectsH264CompatAndTikTok() {
+        val h264 = YtDlpService.buildVideoFormatSelector("https://youtu.be/abc", 1080, preferH264 = true)
+        assertEquals(true, h264.contains("vcodec^=avc1"))
+        assertEquals(true, h264.contains("acodec^=mp4a"))
+
+        val raw = YtDlpService.buildVideoFormatSelector("https://youtu.be/abc", 1080, preferH264 = false)
+        assertEquals("bestvideo[height<=1080]+bestaudio/best[height<=1080]/best", raw)
+
+        val tt = YtDlpService.buildVideoFormatSelector("https://vt.tiktok.com/ZStMFsgps/", 1080, preferH264 = true)
+        assertEquals("best[format_note!*=watermark]/bestvideo+bestaudio/best", tt)
+    }
+
+    @Test
+    fun stripHashtagsAndNoiseCleansSocialTitles() {
+        val cleaned = StorageHelper.stripHashtagsAndNoise("تلاوة رائعة #قرآن #اكسبلور #fyp |")
+        assertEquals("تلاوة رائعة", cleaned)
+
+        val fallback = StorageHelper.stripHashtagsAndNoise("#fyp #viral")
+        assertEquals("#fyp #viral", fallback)
+    }
+
+    @Test
+    fun appUpdateCheckerComparesSemverCorrectly() {
+        assertEquals(true, AppUpdateChecker.isNewerVersion("v4.1.0", "4.0.0"))
+        assertEquals(true, AppUpdateChecker.isNewerVersion("4.0.1", "4.0.0"))
+        assertEquals(false, AppUpdateChecker.isNewerVersion("v4.0.0", "4.0.0"))
+        assertEquals(false, AppUpdateChecker.isNewerVersion("v3.9.9", "4.0.0"))
+    }
 }

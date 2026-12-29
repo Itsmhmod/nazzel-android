@@ -5,18 +5,23 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -61,18 +66,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.itsmhmod.nazzel.data.AppLanguage
 import com.itsmhmod.nazzel.data.AppTheme
 import com.itsmhmod.nazzel.data.DownloadStatus
 import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.components.ArchitecturalDotCanvas
 import com.itsmhmod.nazzel.ui.components.FloatingGlassNavBar
+import com.itsmhmod.nazzel.ui.components.FloatingGlassToast
 import com.itsmhmod.nazzel.ui.components.FloatingNavItem
+import com.itsmhmod.nazzel.ui.components.MiniLiveDownloadBar
 import com.itsmhmod.nazzel.ui.components.NazzelBrandMark
 import com.itsmhmod.nazzel.ui.components.StatusPill
 import com.itsmhmod.nazzel.ui.components.bounceClick
@@ -88,13 +95,13 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: NazzelViewModel by viewModels()
 
-    private val notifPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+    private val permissionsLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        requestNotificationPermissionIfNeeded()
+        requestRuntimePermissionsIfNeeded()
         handleIncomingIntent(intent)
 
         setContent {
@@ -126,15 +133,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
+    private fun requestRuntimePermissionsIfNeeded() {
+        val needed = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+        // Android 7.0 - 9.0 (API 24-28) requires runtime WRITE_EXTERNAL_STORAGE to save into public Movies/Music/Downloads
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+        if (needed.isNotEmpty()) {
+            permissionsLauncher.launch(needed.toTypedArray())
         }
     }
 }
@@ -142,26 +155,30 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
     val colors = LocalNazzelColors.current
-    val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val engine by viewModel.engineState.collectAsState()
     val tasks by viewModel.tasks.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsState()
     val toastMsg by viewModel.toastMessage.collectAsState()
     val strings = stringsFor(settings.language)
+    val isAr = settings.language == AppLanguage.ARABIC
 
     LaunchedEffect(toastMsg) {
         if (!toastMsg.isNullOrBlank()) {
-            Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+            delay(2400L)
             viewModel.consumeToast()
         }
     }
 
-    val activeCount = tasks.count {
+    val activeTasks = tasks.filter {
         it.status == DownloadStatus.QUEUED ||
             it.status == DownloadStatus.DOWNLOADING ||
             it.status == DownloadStatus.POST_PROCESSING
     }
+    val activeCount = activeTasks.size
+    val primaryActiveTask = activeTasks.firstOrNull {
+        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.POST_PROCESSING
+    } ?: activeTasks.firstOrNull()
 
     val navItems = listOf(
         FloatingNavItem(strings.navDownload, Icons.Rounded.Download),
@@ -303,11 +320,35 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                         Box(modifier = Modifier.widthIn(max = 820.dp).fillMaxSize()) {
                             TabContentArea(selectedTab, viewModel, strings, settings.language)
                         }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .widthIn(max = 640.dp)
+                                .padding(bottom = 14.dp)
+                        ) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = primaryActiveTask != null && selectedTab != 1,
+                                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
+                                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
+                            ) {
+                                primaryActiveTask?.let { task ->
+                                    MiniLiveDownloadBar(
+                                        title = task.config.title,
+                                        progressPercent = task.progress,
+                                        speedText = task.speedText,
+                                        activeCount = activeCount,
+                                        isPostProcessing = task.status == DownloadStatus.POST_PROCESSING,
+                                        isArabic = isAr,
+                                        onClick = { viewModel.selectTab(1) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         } else {
-            // Compact & Standard Phones: Responsive TopBar + FloatingGlassNavBar
+            // Compact & Standard Phones: Responsive TopBar + MiniLiveDownloadBar + FloatingGlassNavBar
             Scaffold(
                 containerColor = Color.Transparent,
                 topBar = {
@@ -362,11 +403,30 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                     }
                 },
                 bottomBar = {
-                    FloatingGlassNavBar(
-                        items = navItems,
-                        selectedIndex = selectedTab,
-                        onSelect = viewModel::selectTab
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AnimatedVisibility(
+                            visible = primaryActiveTask != null && selectedTab != 1,
+                            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
+                            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
+                        ) {
+                            primaryActiveTask?.let { task ->
+                                MiniLiveDownloadBar(
+                                    title = task.config.title,
+                                    progressPercent = task.progress,
+                                    speedText = task.speedText,
+                                    activeCount = activeCount,
+                                    isPostProcessing = task.status == DownloadStatus.POST_PROCESSING,
+                                    isArabic = isAr,
+                                    onClick = { viewModel.selectTab(1) }
+                                )
+                            }
+                        }
+                        FloatingGlassNavBar(
+                            items = navItems,
+                            selectedIndex = selectedTab,
+                            onSelect = viewModel::selectTab
+                        )
+                    }
                 }
             ) { innerPadding ->
                 Box(
@@ -379,6 +439,15 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
                 }
             }
         }
+
+        // Dynamic-Island-inspired Floating Glass Toast Pill
+        FloatingGlassToast(
+            message = toastMsg,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 10.dp)
+        )
     }
 }
 
@@ -387,13 +456,20 @@ private fun TabContentArea(
     selectedTab: Int,
     viewModel: NazzelViewModel,
     strings: com.itsmhmod.nazzel.ui.i18n.Strings,
-    language: com.itsmhmod.nazzel.data.AppLanguage
+    language: AppLanguage
 ) {
+    val rtlFlip = if (language == AppLanguage.ARABIC) -1 else 1
     AnimatedContent(
         targetState = selectedTab,
         transitionSpec = {
-            (fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(200)))
-                .togetherWith(fadeOut(animationSpec = tween(140)))
+            val dir = (if (targetState > initialState) 1 else -1) * rtlFlip
+            val spec = tween<androidx.compose.ui.unit.IntOffset>(240, easing = FastOutSlowInEasing)
+            (slideInHorizontally(animationSpec = spec) { fullWidth -> (fullWidth * 0.06f * dir).toInt() } +
+                fadeIn(animationSpec = tween(220)))
+                .togetherWith(
+                    slideOutHorizontally(animationSpec = spec) { fullWidth -> (-fullWidth * 0.04f * dir).toInt() } +
+                        fadeOut(animationSpec = tween(150))
+                )
         },
         label = "tabTransition"
     ) { tab ->

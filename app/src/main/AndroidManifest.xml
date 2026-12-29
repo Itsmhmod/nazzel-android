@@ -34,8 +34,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
 
-            <!-- Share Sheet integration: Share any link directly to Nazzel -->
+        <!-- Floating Quick Share Bottom Sheet Overlay over YouTube, TikTok, Instagram, X -->
+        <activity
+            android:name=".QuickShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.Nazzel.Translucent"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter android:label="@string/share_to_nazzel">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

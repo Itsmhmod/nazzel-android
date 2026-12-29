@@ -13,8 +13,8 @@ android {
         applicationId = "com.itsmhmod.nazzel"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "3.1.0"
+        versionCode = 7
+        versionName = "4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -33,6 +33,21 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("NAZZEL_KEYSTORE_PATH")
+            val ksPass = System.getenv("NAZZEL_KEYSTORE_PASSWORD")
+            val ksAlias = System.getenv("NAZZEL_KEY_ALIAS")
+            val keyPass = System.getenv("NAZZEL_KEY_PASSWORD")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists() && !ksPass.isNullOrBlank() && !ksAlias.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = keyPass ?: ksPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -40,7 +55,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseKs = signingConfigs.getByName("release")
+            signingConfig = if (releaseKs.storeFile != null) releaseKs else signingConfigs.getByName("debug")
         }
         debug {
             isMinifyEnabled = false
@@ -96,11 +112,10 @@ dependencies {
     // Image loading
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // Media Engines: yt-dlp (Python + QuickJS), FFmpeg 7.1.1 + FFprobe, aria2c
+    // Media Engines: yt-dlp (Python + QuickJS) + FFmpeg 7.1.1 & FFprobe
     val youtubedlAndroid = "0.18.1"
     implementation("io.github.junkfood02.youtubedl-android:library:$youtubedlAndroid")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedlAndroid")
-    implementation("io.github.junkfood02.youtubedl-android:aria2c:$youtubedlAndroid")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -78,6 +78,39 @@ class YtDlpService(
 
         fun isTikTokUrl(url: String): Boolean =
             url.contains("tiktok.com", ignoreCase = true)
+
+        private val URL_RE = Regex("https?://\\S+")
+
+        fun extractUrls(rawText: String): List<String> {
+            if (rawText.isBlank()) return emptyList()
+            return URL_RE.findAll(rawText)
+                .map { it.value.trimEnd('.', ',', ')', ']', '"', '\'', '>', ';') }
+                .filter { it.length > 10 }
+                .distinct()
+                .toList()
+        }
+
+        fun buildVideoFormatSelector(url: String, maxHeight: Int?, preferH264: Boolean): String {
+            if (isTikTokUrl(url)) {
+                return "best[format_note!*=watermark]/bestvideo+bestaudio/best"
+            }
+            return if (preferH264) {
+                if (maxHeight != null) {
+                    "bestvideo[height<=$maxHeight][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                        "bestvideo[height<=$maxHeight][vcodec^=avc1]+bestaudio/" +
+                        "bestvideo[height<=$maxHeight]+bestaudio/best[height<=$maxHeight]/best"
+                } else {
+                    "bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                        "bestvideo[vcodec^=avc1]+bestaudio/bestvideo+bestaudio/best"
+                }
+            } else {
+                if (maxHeight != null) {
+                    "bestvideo[height<=$maxHeight]+bestaudio/best[height<=$maxHeight]/best"
+                } else {
+                    "bestvideo+bestaudio/best"
+                }
+            }
+        }
     }
 
     private fun prepareCookiesFile(cookiesContent: String): File? {
@@ -261,9 +294,12 @@ class YtDlpService(
                     isAudioOnly = false
                 )
                 val existing = videoByHeight[h]
+                val isAvc = vcodec?.startsWith("avc1", ignoreCase = true) == true
+                val existingAvc = existing?.vcodec?.startsWith("avc1", ignoreCase = true) == true
                 val preferNew = existing == null ||
-                    (ext == "mp4" && existing.ext != "mp4") ||
-                    ((fps ?: 0) > (existing.fps ?: 0))
+                    (isAvc && !existingAvc) ||
+                    (isAvc == existingAvc && ext == "mp4" && existing.ext != "mp4") ||
+                    (isAvc == existingAvc && (fps ?: 0) > (existing.fps ?: 0))
                 if (preferNew) {
                     videoByHeight[h] = option
                 }
@@ -364,8 +400,15 @@ class YtDlpService(
                 addOption("--cache-dir", ytdlpCacheDir.absolutePath)
                 addOption("-P", workDir.absolutePath)
                 addOption("-P", "temp:${tempDir.absolutePath}")
-                // Preserve full Arabic & Unicode titles safely inside writable workDir
-                addOption("-o", "$prefix%(title).90s.%(ext)s")
+                // Preserve full Arabic & Unicode titles (or user's custom title) safely inside writable workDir
+                val safeCustomName = config.customFileName
+                    ?.let { StorageHelper.sanitizeFileName(it, "") }
+                    ?.takeIf { it.isNotBlank() }
+                if (safeCustomName != null) {
+                    addOption("-o", "$prefix$safeCustomName.%(ext)s")
+                } else {
+                    addOption("-o", "$prefix%(title).90s.%(ext)s")
+                }
 
                 val specific = config.specificFormatId
                 if (!specific.isNullOrBlank()) {
@@ -373,7 +416,12 @@ class YtDlpService(
                         addOption("-f", specific)
                         addOption("--add-metadata")
                     } else {
-                        addOption("-f", "$specific+bestaudio/$specific/best")
+                        val audioMerge = if (config.preferH264Compat) {
+                            "$specific+bestaudio[acodec^=mp4a]/$specific+bestaudio/$specific/best"
+                        } else {
+                            "$specific+bestaudio/$specific/best"
+                        }
+                        addOption("-f", audioMerge)
                         addOption("--merge-output-format", "mp4")
                     }
                 } else if (config.qualityPreset.isAudio) {
@@ -386,14 +434,24 @@ class YtDlpService(
                         addOption("--embed-thumbnail")
                     }
                 } else {
-                    val maxH = config.qualityPreset.maxHeight
-                    val selector = if (maxH != null) {
-                        "bestvideo[height<=$maxH]+bestaudio/best[height<=$maxH]/best"
-                    } else {
-                        "bestvideo+bestaudio/best"
-                    }
+                    val selector = buildVideoFormatSelector(
+                        url = config.url,
+                        maxHeight = config.qualityPreset.maxHeight,
+                        preferH264 = config.preferH264Compat
+                    )
                     addOption("-f", selector)
                     addOption("--merge-output-format", "mp4")
+                }
+
+                // Online Clip Trim (--download-sections "*start-end")
+                val clipStart = config.clipStart?.trim().orEmpty()
+                val clipEnd = config.clipEnd?.trim().orEmpty()
+                val timeRe = Regex("^\\d{1,2}:\\d{2}(?::\\d{2})?$")
+                if ((clipStart.isNotEmpty() && timeRe.matches(clipStart)) || (clipEnd.isNotEmpty() && timeRe.matches(clipEnd))) {
+                    val s = if (clipStart.isNotEmpty() && timeRe.matches(clipStart)) clipStart else "0:00"
+                    val e = if (clipEnd.isNotEmpty() && timeRe.matches(clipEnd)) clipEnd else "inf"
+                    addOption("--download-sections", "*$s-$e")
+                    addOption("--force-keyframes-at-cuts")
                 }
 
                 if (config.sponsorBlock) {
@@ -407,14 +465,6 @@ class YtDlpService(
                 }
                 if (config.splitChapters) {
                     addOption("--split-chapters")
-                }
-                if (config.useAria2c && engineManager.state.value.aria2cAvailable) {
-                    // Correct ProcessBuilder arguments (no shell quotes!) + cert bypass for Android bundle
-                    addOption("--downloader", "libaria2c.so")
-                    addOption(
-                        "--downloader-args",
-                        "aria2c:--check-certificate=false --min-split-size=1M --max-connection-per-server=8 --max-concurrent-downloads=8 --split=8 --summary-interval=1"
-                    )
                 }
                 prepareCookiesFile(cookiesContent)?.let {
                     addOption("--cookies", it.absolutePath)

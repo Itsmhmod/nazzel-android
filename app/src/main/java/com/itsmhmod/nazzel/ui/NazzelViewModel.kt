@@ -18,8 +18,14 @@ import com.itsmhmod.nazzel.data.PlaylistCalcResult
 import com.itsmhmod.nazzel.data.QualityPreset
 import com.itsmhmod.nazzel.data.StudioOperation
 import com.itsmhmod.nazzel.data.TranscriptResult
+import com.itsmhmod.nazzel.BuildConfig
+import com.itsmhmod.nazzel.engine.AppUpdateChecker
+import com.itsmhmod.nazzel.engine.AppUpdateInfo
 import com.itsmhmod.nazzel.engine.SavedPublicFile
 import com.itsmhmod.nazzel.engine.StorageHelper
+import com.itsmhmod.nazzel.engine.YtDlpService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,16 +34,20 @@ import kotlinx.coroutines.launch
 
 data class HomeUiState(
     val urlInput: String = "",
+    val batchUrls: List<String> = emptyList(),
     val analyzing: Boolean = false,
     val analyzeError: String? = null,
     val mediaInfo: MediaInfo? = null,
+    val customTitle: String = "",
     val selectedQuality: QualityPreset = QualityPreset.Q1080,
     val selectedFormatId: String? = null,
+    val preferH264Compat: Boolean = true,
     val sponsorBlock: Boolean = false,
     val embedSubtitles: Boolean = false,
     val splitChapters: Boolean = false,
-    val useAria2c: Boolean = false,
     val numberedFolders: Boolean = true,
+    val clipStart: String = "",
+    val clipEnd: String = "",
     // Playlist Manager controls
     val playlistSearch: String = "",
     val rangeFrom: String = "1",
@@ -46,11 +56,19 @@ data class HomeUiState(
     val selectedEntryIds: Set<String> = emptySet()
 )
 
+data class AppUpdateUiState(
+    val checking: Boolean = false,
+    val info: AppUpdateInfo? = null,
+    val error: String? = null
+)
+
 data class StudioUiState(
     val busy: Boolean = false,
+    val progress: Float = -1f,
     val statusText: String = "",
     val error: String? = null,
     val lastSavedFile: SavedPublicFile? = null,
+    val lastOriginalBytes: Long = 0L,
     // Tool 1: Converter
     val converterUri: Uri? = null,
     val converterFileName: String = "",
@@ -81,6 +99,7 @@ data class StudioUiState(
 
 class NazzelViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as NazzelApp
+    private var analyzeJob: Job? = null
 
     val engineState: StateFlow<EngineState> = app.engineManager.state
     val settings: StateFlow<AppSettings> = app.queueCoordinator.settings
@@ -93,14 +112,17 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
+    private val _updateState = MutableStateFlow(AppUpdateUiState())
+    val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
+
     private val _homeState = MutableStateFlow(
         with(app.queueCoordinator.settings.value) {
             HomeUiState(
                 selectedQuality = defaultQuality,
+                preferH264Compat = preferH264Compat,
                 sponsorBlock = sponsorBlock,
                 embedSubtitles = embedSubtitles,
                 splitChapters = splitChapters,
-                useAria2c = useAria2c,
                 numberedFolders = numberedPlaylistFolders
             )
         }
@@ -109,6 +131,19 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _studioState = MutableStateFlow(StudioUiState())
     val studioState: StateFlow<StudioUiState> = _studioState.asStateFlow()
+
+    private fun resolveEffectiveQuality(requested: QualityPreset): QualityPreset {
+        if (!settings.value.dataSaverOnCellular || requested.isAudio) return requested
+        val isCellular = runCatching {
+            val cm = app.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+        }.getOrDefault(false)
+        if (!isCellular) return requested
+        val h = requested.maxHeight
+        return if (h == null || h > 720) QualityPreset.Q720 else requested
+    }
 
     fun selectTab(index: Int) {
         _selectedTab.value = index
@@ -123,20 +158,122 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Handles incoming Android Share Sheet text (extracts first http/https URL and auto-analyzes).
+     * Handles incoming Android Share Sheet text or Clipboard Paste.
+     * Supports both single URL (auto-analyzes cleanly, clearing any previous preview)
+     * and multi-URL batch paste (populates batchUrls without stalling on single analyze).
      */
     fun handleSharedText(sharedText: String) {
-        val urlRegex = Regex("https?://\\S+")
-        val extracted = urlRegex.find(sharedText)?.value?.trimEnd('.', ',', ')', ']', '"', '\'')
-            ?: sharedText.trim()
-        if (extracted.isBlank()) return
+        val urls = YtDlpService.extractUrls(sharedText)
+        if (urls.isEmpty()) {
+            val trimmed = sharedText.trim()
+            if (trimmed.isBlank()) return
+            analyzeJob?.cancel()
+            _selectedTab.value = 0
+            _homeState.update {
+                it.copy(
+                    urlInput = trimmed,
+                    batchUrls = emptyList(),
+                    analyzing = false,
+                    analyzeError = null,
+                    mediaInfo = null,
+                    customTitle = "",
+                    selectedFormatId = null,
+                    clipStart = "",
+                    clipEnd = ""
+                )
+            }
+            return
+        }
+
+        analyzeJob?.cancel()
         _selectedTab.value = 0
-        _homeState.update { it.copy(urlInput = extracted, analyzeError = null) }
+
+        if (urls.size >= 2) {
+            _homeState.update {
+                it.copy(
+                    urlInput = urls.joinToString("\n"),
+                    batchUrls = urls,
+                    analyzing = false,
+                    analyzeError = null,
+                    mediaInfo = null,
+                    customTitle = "",
+                    selectedFormatId = null,
+                    clipStart = "",
+                    clipEnd = ""
+                )
+            }
+            return
+        }
+
+        val single = urls.first()
+        _homeState.update {
+            it.copy(
+                urlInput = single,
+                batchUrls = emptyList(),
+                analyzing = false,
+                analyzeError = null,
+                mediaInfo = null,
+                customTitle = "",
+                selectedFormatId = null,
+                clipStart = "",
+                clipEnd = ""
+            )
+        }
         analyzeCurrentUrl()
     }
 
     fun updateUrlInput(value: String) {
-        _homeState.update { it.copy(urlInput = value, analyzeError = null) }
+        val urls = YtDlpService.extractUrls(value)
+        val trimmed = value.trim()
+        val currentMediaUrl = _homeState.value.mediaInfo?.url
+        val urlChanged = currentMediaUrl != null && currentMediaUrl != trimmed &&
+            (urls.size != 1 || urls.first() != currentMediaUrl)
+
+        if (urlChanged || trimmed.isBlank() || urls.size >= 2) {
+            analyzeJob?.cancel()
+        }
+
+        _homeState.update { state ->
+            val clearOld = urlChanged || trimmed.isBlank() || urls.size >= 2
+            state.copy(
+                urlInput = value,
+                batchUrls = if (urls.size >= 2) urls else emptyList(),
+                analyzing = if (clearOld) false else state.analyzing,
+                analyzeError = null,
+                mediaInfo = if (clearOld) null else state.mediaInfo,
+                customTitle = if (clearOld) "" else state.customTitle,
+                selectedFormatId = if (clearOld) null else state.selectedFormatId,
+                clipStart = if (clearOld) "" else state.clipStart,
+                clipEnd = if (clearOld) "" else state.clipEnd
+            )
+        }
+    }
+
+    fun clearUrlInput() {
+        analyzeJob?.cancel()
+        _homeState.update {
+            it.copy(
+                urlInput = "",
+                batchUrls = emptyList(),
+                analyzing = false,
+                analyzeError = null,
+                mediaInfo = null,
+                customTitle = "",
+                selectedFormatId = null,
+                clipStart = "",
+                clipEnd = ""
+            )
+        }
+    }
+
+    fun removeBatchUrl(urlToRemove: String) {
+        _homeState.update { state ->
+            val remaining = state.batchUrls.filterNot { it == urlToRemove }
+            state.copy(
+                batchUrls = if (remaining.size >= 2) remaining else emptyList(),
+                urlInput = remaining.joinToString("\n")
+            )
+        }
     }
 
     fun selectQuality(preset: QualityPreset) {
@@ -147,17 +284,58 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         _homeState.update { it.copy(selectedFormatId = formatId) }
     }
 
+    fun updateCustomTitle(title: String) = _homeState.update { it.copy(customTitle = title) }
+    fun cleanCustomTitleHashtags() {
+        _homeState.update { state ->
+            val base = state.customTitle.ifBlank { state.mediaInfo?.title.orEmpty() }
+            state.copy(customTitle = StorageHelper.stripHashtagsAndNoise(base))
+        }
+    }
+
+    fun togglePreferH264Compat(v: Boolean) {
+        app.queueCoordinator.updateSettings { it.copy(preferH264Compat = v) }
+        _homeState.update { it.copy(preferH264Compat = v) }
+    }
     fun toggleSponsorBlock(v: Boolean) = _homeState.update { it.copy(sponsorBlock = v) }
     fun toggleEmbedSubtitles(v: Boolean) = _homeState.update { it.copy(embedSubtitles = v) }
     fun toggleSplitChapters(v: Boolean) = _homeState.update { it.copy(splitChapters = v) }
-    fun toggleUseAria2c(v: Boolean) = _homeState.update { it.copy(useAria2c = v) }
     fun toggleNumberedFolders(v: Boolean) = _homeState.update { it.copy(numberedFolders = v) }
+    fun updateClipStart(v: String) = _homeState.update { it.copy(clipStart = v) }
+    fun updateClipEnd(v: String) = _homeState.update { it.copy(clipEnd = v) }
 
     fun analyzeCurrentUrl() {
-        val url = _homeState.value.urlInput.trim()
-        if (url.isBlank()) return
-        viewModelScope.launch {
-            _homeState.update { it.copy(analyzing = true, analyzeError = null) }
+        val raw = _homeState.value.urlInput.trim()
+        if (raw.isBlank()) return
+        val extracted = YtDlpService.extractUrls(raw)
+        if (extracted.size >= 2) {
+            analyzeJob?.cancel()
+            _homeState.update {
+                it.copy(
+                    batchUrls = extracted,
+                    analyzing = false,
+                    analyzeError = null,
+                    mediaInfo = null
+                )
+            }
+            return
+        }
+        val url = extracted.firstOrNull() ?: raw
+
+        analyzeJob?.cancel()
+        analyzeJob = viewModelScope.launch {
+            _homeState.update {
+                it.copy(
+                    urlInput = url,
+                    batchUrls = emptyList(),
+                    analyzing = true,
+                    analyzeError = null,
+                    mediaInfo = null,
+                    customTitle = "",
+                    selectedFormatId = null,
+                    clipStart = "",
+                    clipEnd = ""
+                )
+            }
             try {
                 val info = app.ytDlpService.analyzeUrl(url, settings.value.cookiesContent)
                 val allIds = info.playlistEntries.map { it.id }.toSet()
@@ -165,6 +343,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         analyzing = false,
                         mediaInfo = info,
+                        customTitle = info.title,
                         selectedFormatId = null,
                         playlistSearch = "",
                         rangeFrom = "1",
@@ -173,11 +352,13 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                         selectedEntryIds = allIds
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _homeState.update {
                     it.copy(
                         analyzing = false,
-                        analyzeError = com.itsmhmod.nazzel.engine.YtDlpService.extractCleanError(e.message)
+                        analyzeError = YtDlpService.extractCleanError(e.message)
                     )
                 }
             }
@@ -226,13 +407,41 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         _homeState.update { it.copy(reversedOrder = !it.reversedOrder) }
     }
 
+    fun enqueueBatchUrls() {
+        val state = _homeState.value
+        val urls = state.batchUrls
+        if (urls.isEmpty()) return
+        val effQuality = resolveEffectiveQuality(state.selectedQuality)
+        val configs = urls.map { link ->
+            DownloadRequestConfig(
+                url = link,
+                title = link.substringAfter("://").take(50),
+                thumbnail = null,
+                qualityPreset = effQuality,
+                specificFormatId = null,
+                preferH264Compat = state.preferH264Compat,
+                sponsorBlock = state.sponsorBlock,
+                embedSubtitles = state.embedSubtitles,
+                splitChapters = state.splitChapters
+            )
+        }
+        app.queueCoordinator.enqueue(configs)
+        clearUrlInput()
+        _selectedTab.value = 1
+    }
+
     /**
      * Quick download directly from URL input without waiting for analyze first.
      */
     fun quickDownloadCurrentUrl() {
         val state = _homeState.value
-        val url = state.urlInput.trim()
-        if (url.isBlank()) return
+        if (state.batchUrls.size >= 2) {
+            enqueueBatchUrls()
+            return
+        }
+        val raw = state.urlInput.trim()
+        if (raw.isBlank()) return
+        val url = YtDlpService.extractUrls(raw).firstOrNull() ?: raw
         val info = state.mediaInfo
         if (info != null && info.url == url) {
             enqueueAnalyzedMedia()
@@ -242,20 +451,22 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             url = url,
             title = url.substringAfter("://").take(50),
             thumbnail = null,
-            qualityPreset = state.selectedQuality,
+            qualityPreset = resolveEffectiveQuality(state.selectedQuality),
             specificFormatId = null,
+            preferH264Compat = state.preferH264Compat,
             sponsorBlock = state.sponsorBlock,
             embedSubtitles = state.embedSubtitles,
-            splitChapters = state.splitChapters,
-            useAria2c = state.useAria2c
+            splitChapters = state.splitChapters
         )
         app.queueCoordinator.enqueue(listOf(cfg))
+        clearUrlInput()
         _selectedTab.value = 1
     }
 
     fun enqueueAnalyzedMedia() {
         val state = _homeState.value
         val info = state.mediaInfo ?: return
+        val effQuality = resolveEffectiveQuality(state.selectedQuality)
         if (info.isPlaylist) {
             var selected = info.playlistEntries.filter { it.id in state.selectedEntryIds }
             if (state.reversedOrder) selected = selected.reversed()
@@ -268,12 +479,12 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     url = entry.url,
                     title = entry.title,
                     thumbnail = entry.thumbnail ?: info.thumbnail,
-                    qualityPreset = state.selectedQuality,
+                    qualityPreset = effQuality,
                     specificFormatId = null,
+                    preferH264Compat = state.preferH264Compat,
                     sponsorBlock = state.sponsorBlock,
                     embedSubtitles = state.embedSubtitles,
                     splitChapters = state.splitChapters,
-                    useAria2c = state.useAria2c,
                     subfolderName = folderName,
                     filenamePrefix = numPrefix
                 )
@@ -281,20 +492,31 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             app.queueCoordinator.enqueue(configs)
         } else {
             val chosenFmt = info.formats.firstOrNull { it.formatId == state.selectedFormatId }
+            val trimmedCustom = state.customTitle.trim()
+            val effectiveTitle = trimmedCustom.ifBlank { info.title }
+            val customFileName = if (trimmedCustom.isNotBlank() && trimmedCustom != info.title.trim()) {
+                trimmedCustom
+            } else {
+                null
+            }
             val cfg = DownloadRequestConfig(
                 url = info.url,
-                title = info.title,
+                title = effectiveTitle,
                 thumbnail = info.thumbnail,
-                qualityPreset = state.selectedQuality,
+                qualityPreset = effQuality,
                 specificFormatId = state.selectedFormatId,
                 specificFormatIsAudioOnly = chosenFmt?.isAudioOnly == true,
+                preferH264Compat = state.preferH264Compat,
+                customFileName = customFileName,
                 sponsorBlock = state.sponsorBlock,
                 embedSubtitles = state.embedSubtitles,
                 splitChapters = state.splitChapters,
-                useAria2c = state.useAria2c
+                clipStart = state.clipStart.trim().ifBlank { null },
+                clipEnd = state.clipEnd.trim().ifBlank { null }
             )
             app.queueCoordinator.enqueue(listOf(cfg))
         }
+        clearUrlInput()
         _selectedTab.value = 1
     }
 
@@ -335,9 +557,8 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         app.queueCoordinator.updateSettings { it.copy(embedSubtitles = v) }
         _homeState.update { it.copy(embedSubtitles = v) }
     }
-    fun setDefaultAria2c(v: Boolean) {
-        app.queueCoordinator.updateSettings { it.copy(useAria2c = v) }
-        _homeState.update { it.copy(useAria2c = v) }
+    fun setDataSaverOnCellular(v: Boolean) {
+        app.queueCoordinator.updateSettings { it.copy(dataSaverOnCellular = v) }
     }
     fun setUseNightlyChannel(v: Boolean) {
         app.queueCoordinator.updateSettings { it.copy(useNightlyChannel = v) }
@@ -345,6 +566,22 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     fun saveCookies(cookies: String) {
         app.queueCoordinator.updateSettings { it.copy(cookiesContent = cookies.trim()) }
         showToast("Cookies saved")
+    }
+
+    fun checkForAppUpdate() {
+        if (_updateState.value.checking) return
+        viewModelScope.launch {
+            _updateState.value = AppUpdateUiState(checking = true)
+            try {
+                val info = AppUpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
+                _updateState.value = AppUpdateUiState(checking = false, info = info)
+            } catch (e: Exception) {
+                _updateState.value = AppUpdateUiState(
+                    checking = false,
+                    error = e.message?.take(180) ?: "Failed to check updates"
+                )
+            }
+        }
     }
 
     fun updateYtDlpEngine() {
@@ -366,12 +603,12 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     // =========================================================================
 
     fun clearStudioResult() {
-        _studioState.update { it.copy(error = null, statusText = "", lastSavedFile = null) }
+        _studioState.update { it.copy(error = null, progress = -1f, statusText = "", lastSavedFile = null, lastOriginalBytes = 0L) }
     }
 
     fun pickConverterFile(uri: Uri) {
         val name = StorageHelper.queryDisplayName(app, uri) ?: "Selected Media"
-        _studioState.update { it.copy(converterUri = uri, converterFileName = name, error = null, lastSavedFile = null) }
+        _studioState.update { it.copy(converterUri = uri, converterFileName = name, error = null, lastSavedFile = null, lastOriginalBytes = 0L) }
     }
 
     fun setConverterOperation(op: StudioOperation) = _studioState.update { it.copy(converterOperation = op) }
@@ -383,28 +620,36 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         val st = _studioState.value
         val uri = st.converterUri ?: return
         viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, error = null, lastSavedFile = null, statusText = "Starting FFmpeg...") }
+            _studioState.update { it.copy(busy = true, progress = -1f, error = null, lastSavedFile = null, lastOriginalBytes = 0L, statusText = "Starting FFmpeg...") }
             try {
-                val saved = app.ffmpegStudioService.runOperation(
+                val res = app.ffmpegStudioService.runOperation(
                     inputUri = uri,
                     operation = st.converterOperation,
                     targetSizeMb = st.targetMbInput.toDoubleOrNull() ?: 16.0,
                     startTime = st.trimStartInput,
                     endTime = st.trimEndInput
-                ) { status ->
-                    _studioState.update { it.copy(statusText = status) }
+                ) { pct, status ->
+                    _studioState.update { it.copy(progress = pct, statusText = status) }
                 }
                 app.queueCoordinator.recordSavedFileToHistory(
-                    title = saved.fileName,
+                    title = res.savedFile.fileName,
                     sourceUrl = "Offline Studio",
                     thumbnail = null,
                     formatLabel = st.converterOperation.titleEn,
-                    saved = saved,
+                    saved = res.savedFile,
                     isStudio = true
                 )
-                _studioState.update { it.copy(busy = false, lastSavedFile = saved, statusText = saved.displayPath) }
+                _studioState.update {
+                    it.copy(
+                        busy = false,
+                        progress = 1f,
+                        lastSavedFile = res.savedFile,
+                        lastOriginalBytes = res.originalSizeBytes,
+                        statusText = res.savedFile.displayPath
+                    )
+                }
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, error = e.message?.take(260) ?: "FFmpeg failed") }
+                _studioState.update { it.copy(busy = false, progress = -1f, error = e.message?.take(260) ?: "FFmpeg failed") }
             }
         }
     }

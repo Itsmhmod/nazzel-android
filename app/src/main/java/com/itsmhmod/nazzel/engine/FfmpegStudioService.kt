@@ -90,20 +90,26 @@ class FfmpegStudioService(
             )
         }
 
+data class StudioRunResult(
+    val savedFile: SavedPublicFile,
+    val originalSizeBytes: Long
+)
+
     suspend fun runOperation(
         inputUri: Uri,
         operation: StudioOperation,
         targetSizeMb: Double = 16.0,
         startTime: String = "",
         endTime: String = "",
-        onStatus: (String) -> Unit = {}
-    ): SavedPublicFile = withContext(Dispatchers.IO) {
+        onProgress: (progress: Float, status: String) -> Unit = { _, _ -> }
+    ): StudioRunResult = withContext(Dispatchers.IO) {
         if (!engineManager.initialize()) {
             throw IllegalStateException("Engine failed to initialize")
         }
 
-        onStatus("Preparing file...")
+        onProgress(-1f, "Preparing file...")
         val inputFile = StorageHelper.copyUriToWorkFile(appContext, inputUri, "studio")
+        val originalBytes = inputFile.length()
         val origName = (StorageHelper.queryDisplayName(appContext, inputUri) ?: "media")
             .substringBeforeLast('.')
         val outDir = File(appContext.cacheDir, "studio_out").apply { mkdirs() }
@@ -112,6 +118,7 @@ class FfmpegStudioService(
         try {
             val probe = runCatching { probeFile(inputFile) }.getOrNull()
             val hasAudio = probe?.streams?.any { it.codecType == "audio" } ?: true
+            val totalDurationSec = probe?.durationSec ?: 0.0
 
             var ext = ".mp4"
             var suffix = "_converted"
@@ -146,11 +153,11 @@ class FfmpegStudioService(
                     ext = ".mp4"
                     val targetMb = targetSizeMb.coerceIn(1.0, 2000.0)
                     suffix = "_${targetMb.roundToInt()}mb"
-                    val durationSec = max(1.0, probe?.durationSec ?: 60.0)
+                    val durationSec = max(1.0, totalDurationSec.takeIf { it > 0.0 } ?: 60.0)
                     val audioKbps = if (!hasAudio) 0 else if (targetMb <= 10.0) 64 else 96
                     val totalKbps = (targetMb * 8192.0 * 0.90) / durationSec
                     val videoKbps = max(120, (totalKbps - audioKbps).toInt())
-                    onStatus("Target ${targetMb.roundToInt()} MB → Video ${videoKbps}kbps")
+                    onProgress(0.02f, "Target ${targetMb.roundToInt()} MB → ${videoKbps}kbps")
                     encodeArgs += listOf(
                         "-c:v", "libx264", "-preset", "veryfast",
                         "-b:v", "${videoKbps}k",
@@ -214,15 +221,16 @@ class FfmpegStudioService(
             args += encodeArgs
             args += outFile.absolutePath
 
-            runFfmpeg(args, onStatus)
+            runFfmpeg(args, totalDurationSec) { pct, st -> onProgress(pct, st) }
 
-            onStatus("Saving to Downloads/Nazzel/Studio...")
-            StorageHelper.saveToPublicDownloads(
+            onProgress(0.98f, "Saving to Gallery...")
+            val saved = StorageHelper.saveToPublicDownloads(
                 context = appContext,
                 sourceFile = outFile,
                 desiredFileName = finalName,
                 subfolder = "Studio"
             )
+            StudioRunResult(savedFile = saved, originalSizeBytes = originalBytes)
         } finally {
             inputFile.delete()
             outFile?.delete()
@@ -262,8 +270,8 @@ class FfmpegStudioService(
             val losslessOk = runCatching {
                 runFfmpeg(
                     listOf("-y", "-f", "concat", "-safe", "0", "-i", listFile.absolutePath, "-c", "copy", "-movflags", "+faststart", outFile.absolutePath),
-                    onStatus
-                )
+                    0.0
+                ) { _, st -> onStatus(st) }
                 true
             }.getOrDefault(false)
 
@@ -276,8 +284,8 @@ class FfmpegStudioService(
                         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
                         "-movflags", "+faststart", outFile.absolutePath
                     ),
-                    onStatus
-                )
+                    0.0
+                ) { _, st -> onStatus(st) }
             }
 
             StorageHelper.saveToPublicDownloads(
@@ -293,7 +301,20 @@ class FfmpegStudioService(
         }
     }
 
-    private fun runFfmpeg(args: List<String>, onStatus: (String) -> Unit) {
+    private fun parseFfmpegTimeSeconds(timeStr: String): Double? {
+        val parts = timeStr.split(":")
+        if (parts.size != 3) return null
+        val h = parts[0].toDoubleOrNull() ?: return null
+        val m = parts[1].toDoubleOrNull() ?: return null
+        val s = parts[2].toDoubleOrNull() ?: return null
+        return h * 3600.0 + m * 60.0 + s
+    }
+
+    private fun runFfmpeg(
+        args: List<String>,
+        totalDurationSec: Double,
+        onProgress: (Float, String) -> Unit
+    ) {
         val pb = engineManager.createNativeProcessBuilder("libffmpeg.so", args).apply {
             redirectErrorStream(true)
         }
@@ -308,7 +329,12 @@ class FfmpegStudioService(
                     val timePart = line.substringAfter("time=", "").substringBefore(" ")
                     val speedPart = line.substringAfter("speed=", "").trim().substringBefore(" ")
                     if (timePart.isNotBlank()) {
-                        onStatus("FFmpeg · $timePart ${if (speedPart.isNotBlank()) "($speedPart)" else ""}".trim())
+                        val elapsed = parseFfmpegTimeSeconds(timePart)
+                        val pct = if (elapsed != null && totalDurationSec > 0.5) {
+                            (elapsed / totalDurationSec).toFloat().coerceIn(0.01f, 0.99f)
+                        } else -1f
+                        val label = "FFmpeg · $timePart ${if (speedPart.isNotBlank()) "($speedPart)" else ""}".trim()
+                        onProgress(pct, label)
                     }
                 }
                 line = reader.readLine()

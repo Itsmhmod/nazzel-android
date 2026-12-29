@@ -746,3 +746,264 @@ fun FriendlyErrorBanner(
     }
 }
 
+/**
+ * Returns a refined platform-authentic accent color for the media extractor badge.
+ */
+fun platformAccentColor(extractor: String): Color {
+    val e = extractor.lowercase()
+    return when {
+        "youtube" in e -> Color(0xFFFF5252)
+        "tiktok" in e -> Color(0xFF25F4EE)
+        "instagram" in e -> Color(0xFFE879F9)
+        "facebook" in e -> Color(0xFF60A5FA)
+        "twitter" in e || e == "x" -> Color(0xFFE4E4E7)
+        "reddit" in e -> Color(0xFFFB923C)
+        "soundcloud" in e -> Color(0xFFFF7A00)
+        "twitch" in e -> Color(0xFFA78BFA)
+        else -> Color(0xFF38BDF8)
+    }
+}
+
+/**
+ * Dynamic-Island-inspired Floating Glass Toast Pill replacing legacy Android Toasts.
+ */
+@Composable
+fun FloatingGlassToast(
+    message: String?,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalNazzelColors.current
+    androidx.compose.animation.AnimatedVisibility(
+        visible = !message.isNullOrBlank(),
+        modifier = modifier,
+        enter = androidx.compose.animation.slideInVertically(
+            initialOffsetY = { -it - 40 },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        ) + androidx.compose.animation.fadeIn(tween(180)),
+        exit = androidx.compose.animation.slideOutVertically(
+            targetOffsetY = { -it - 40 },
+            animationSpec = tween(200)
+        ) + androidx.compose.animation.fadeOut(tween(180))
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .shadow(
+                    elevation = if (colors.isDark) 18.dp else 10.dp,
+                    shape = RoundedCornerShape(999.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = colors.accent.copy(alpha = 0.25f)
+                ),
+            shape = RoundedCornerShape(999.dp),
+            color = if (colors.isDark) colors.surface2.copy(alpha = 0.96f) else colors.ctaBg.copy(alpha = 0.95f),
+            border = BorderStroke(1.dp, if (colors.isDark) colors.accent.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.16f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent)
+                )
+                Text(
+                    text = message.orEmpty(),
+                    color = if (colors.isDark) colors.text else Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Gradient animated progress bar with subtle moving shimmer highlight for active downloads.
+ */
+@Composable
+fun GradientProgressBar(
+    progress: Float,
+    isPostProcessing: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalNazzelColors.current
+    val infinite = rememberInfiniteTransition(label = "progShimmer")
+    val shimmerX by infinite.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "progShimmerX"
+    )
+    val startColor = if (isPostProcessing) colors.warning else colors.accent
+    val endColor = if (isPostProcessing) Color(0xFFFBBF24) else Color(0xFF818CF8)
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(7.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(colors.surface2)
+    ) {
+        val w = size.width
+        val h = size.height
+        val corner = CornerRadius(h / 2f, h / 2f)
+        if (progress > 0f) {
+            val fillW = (w * progress.coerceIn(0.02f, 1f))
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(startColor, endColor), startX = 0f, endX = fillW),
+                size = androidx.compose.ui.geometry.Size(fillW, h),
+                cornerRadius = corner
+            )
+            // Moving subtle specular gleam inside the filled bar
+            val gleamCenter = fillW * shimmerX
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.38f), Color.Transparent),
+                    startX = gleamCenter - w * 0.16f,
+                    endX = gleamCenter + w * 0.16f
+                ),
+                size = androidx.compose.ui.geometry.Size(fillW, h),
+                cornerRadius = corner
+            )
+        } else {
+            // Indeterminate sweeping pill
+            val segW = w * 0.34f
+            val startX = (w + segW) * ((shimmerX + 0.35f) / 1.7f) - segW
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(Color.Transparent, startColor, endColor, Color.Transparent), startX = startX, endX = startX + segW),
+                topLeft = Offset(startX.coerceAtLeast(0f), 0f),
+                size = androidx.compose.ui.geometry.Size(segW.coerceAtMost((w - startX).coerceAtLeast(0f)), h),
+                cornerRadius = corner
+            )
+        }
+    }
+}
+
+/**
+ * Spotify/Apple-Music-inspired floating Mini Live Download Bar that docks smoothly above the NavBar
+ * when a download is active while the user browses Home, Studio, or Settings.
+ */
+@Composable
+fun MiniLiveDownloadBar(
+    title: String,
+    progressPercent: Float,
+    speedText: String,
+    activeCount: Int,
+    isPostProcessing: Boolean,
+    isArabic: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalNazzelColors.current
+    val animatedFrac by animateFloatAsState(
+        targetValue = (progressPercent / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(260),
+        label = "miniProg"
+    )
+    val infinite = rememberInfiniteTransition(label = "miniPulse")
+    val dotAlpha by infinite.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "miniDotAlpha"
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .shadow(
+                elevation = if (colors.isDark) 14.dp else 8.dp,
+                shape = RoundedCornerShape(18.dp),
+                ambientColor = Color.Black.copy(alpha = 0.4f),
+                spotColor = colors.accent.copy(alpha = 0.22f)
+            )
+            .bounceClick(scaleDown = 0.98f, onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surface.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.35f))
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background((if (isPostProcessing) colors.warning else colors.accent).copy(alpha = dotAlpha))
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = title,
+                        color = colors.text,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    val meta = when {
+                        isPostProcessing -> if (isArabic) "جاري الدمج..." else "Merging..."
+                        speedText.isNotBlank() && progressPercent > 0f -> "${progressPercent.toInt()}% · $speedText"
+                        progressPercent > 0f -> "${progressPercent.toInt()}%"
+                        else -> if (isArabic) "جاري التحميل..." else "Downloading..."
+                    }
+                    LtrBox {
+                        Text(
+                            text = if (activeCount > 1) "$meta (+${activeCount - 1})" else meta,
+                            color = colors.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Text(
+                    text = if (isArabic) "عرض" else "View",
+                    color = colors.muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            // Ultra-thin bottom progress line
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(colors.surface2)
+            ) {
+                if (progressPercent > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedFrac.coerceAtLeast(0.03f))
+                            .fillMaxHeight()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        if (isPostProcessing) colors.warning else colors.accent,
+                                        if (isPostProcessing) Color(0xFFFBBF24) else Color(0xFF818CF8)
+                                    )
+                                )
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+

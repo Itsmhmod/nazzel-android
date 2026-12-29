@@ -7,6 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -178,11 +179,49 @@ fun NazzelTheme(
     language: AppLanguage,
     content: @Composable () -> Unit
 ) {
-    val palette = when (appTheme) {
+    val target = when (appTheme) {
         AppTheme.OBSIDIAN -> ObsidianPalette
         AppTheme.MIDNIGHT -> MidnightPalette
         AppTheme.SNOW -> SnowPalette
     }
+
+    val spec = androidx.compose.animation.core.tween<Color>(
+        durationMillis = 280,
+        easing = androidx.compose.animation.core.FastOutSlowInEasing
+    )
+    val bg by androidx.compose.animation.animateColorAsState(target.bg, spec, label = "tBg")
+    val railBg by androidx.compose.animation.animateColorAsState(target.railBg, spec, label = "tRailBg")
+    val surface by androidx.compose.animation.animateColorAsState(target.surface, spec, label = "tSurface")
+    val surface2 by androidx.compose.animation.animateColorAsState(target.surface2, spec, label = "tSurface2")
+    val surfaceHover by androidx.compose.animation.animateColorAsState(target.surfaceHover, spec, label = "tSurfaceHover")
+    val inputBg by androidx.compose.animation.animateColorAsState(target.inputBg, spec, label = "tInputBg")
+    val border by androidx.compose.animation.animateColorAsState(target.border, spec, label = "tBorder")
+    val borderStrong by androidx.compose.animation.animateColorAsState(target.borderStrong, spec, label = "tBorderStrong")
+    val text by androidx.compose.animation.animateColorAsState(target.text, spec, label = "tText")
+    val text2 by androidx.compose.animation.animateColorAsState(target.text2, spec, label = "tText2")
+    val muted by androidx.compose.animation.animateColorAsState(target.muted, spec, label = "tMuted")
+    val ctaBg by androidx.compose.animation.animateColorAsState(target.ctaBg, spec, label = "tCtaBg")
+    val ctaText by androidx.compose.animation.animateColorAsState(target.ctaText, spec, label = "tCtaText")
+    val accent by androidx.compose.animation.animateColorAsState(target.accent, spec, label = "tAccent")
+    val accentSoft by androidx.compose.animation.animateColorAsState(target.accentSoft, spec, label = "tAccentSoft")
+
+    val palette = target.copy(
+        bg = bg,
+        railBg = railBg,
+        surface = surface,
+        surface2 = surface2,
+        surfaceHover = surfaceHover,
+        inputBg = inputBg,
+        border = border,
+        borderStrong = borderStrong,
+        text = text,
+        text2 = text2,
+        muted = muted,
+        ctaBg = ctaBg,
+        ctaText = ctaText,
+        accent = accent,
+        accentSoft = accentSoft
+    )
 
     val colorScheme = if (palette.isDark) {
         darkColorScheme(

@@ -130,7 +130,6 @@ fun SettingsScreen(
                 EngineStatusRow("yt-dlp", engine.ytDlpVersion, engine.initialized)
                 EngineStatusRow("FFmpeg 7.1", if (engine.ffmpegAvailable) "Ready" else "Unavailable", engine.ffmpegAvailable)
                 EngineStatusRow("FFprobe", if (engine.ffprobeAvailable) "Ready" else "Unavailable", engine.ffprobeAvailable)
-                EngineStatusRow("aria2c", if (engine.aria2cAvailable) "Ready" else "Optional", engine.aria2cAvailable)
 
                 SettingsToggleRow(
                     label = if (isAr) "قناة Nightly (أحدث إصلاحات تيك توك ويوتيوب)" else "Nightly Channel (fastest TikTok/YouTube fixes)",
@@ -180,9 +179,18 @@ fun SettingsScreen(
             SectionLabel(if (isAr) "خيارات التحميل الافتراضية" else "DEFAULT DOWNLOAD OPTIONS")
             Spacer(Modifier.height(6.dp))
             NazzelCard {
+                SettingsToggleRow(
+                    label = if (isAr) "توافق واتساب وإنستجرام (H.264 MP4)" else "WhatsApp & Instagram Compatibility (H.264 MP4)",
+                    checked = settings.preferH264Compat,
+                    onCheckedChange = viewModel::togglePreferH264Compat
+                )
                 SettingsToggleRow(strings.sponsorBlock, settings.sponsorBlock, viewModel::setDefaultSponsorBlock)
                 SettingsToggleRow(strings.embedSubtitles, settings.embedSubtitles, viewModel::setDefaultEmbedSubs)
-                SettingsToggleRow(strings.useAria2c, settings.useAria2c, viewModel::setDefaultAria2c)
+                SettingsToggleRow(
+                    label = if (isAr) "توفير الباقة (720p تلقائيًا على بيانات الهاتف)" else "Data Saver (auto 720p on mobile data)",
+                    checked = settings.dataSaverOnCellular,
+                    onCheckedChange = viewModel::setDataSaverOnCellular
+                )
             }
         }
 
@@ -205,7 +213,7 @@ fun SettingsScreen(
                             fontSize = 14.sp
                         )
                         LtrBox {
-                            Text("Downloads/Nazzel", color = colors.muted, fontSize = 11.sp)
+                            Text("Movies · Music · Downloads/Nazzel", color = colors.muted, fontSize = 11.sp)
                         }
                     }
                     OutlinedButton(
@@ -222,8 +230,10 @@ fun SettingsScreen(
             }
         }
 
-        // 5. About (Zero telemetry, zero ads, zero account login required)
+        // 5. About & In-App Update Checker (Zero telemetry, zero ads, zero account login required)
         item {
+            val updateState by viewModel.updateState.collectAsState()
+            val context = androidx.compose.ui.platform.LocalContext.current
             NazzelCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -238,6 +248,89 @@ fun SettingsScreen(
                     )
                 }
                 Text(strings.aboutDesc, color = colors.muted, fontSize = 12.sp, lineHeight = 19.sp)
+
+                val info = updateState.info
+                when {
+                    info != null && info.updateAvailable -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.accentSoft,
+                            border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.4f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    if (isAr) "يتوفر تحديث جديد: v${info.latestVersion}" else "New update available: v${info.latestVersion}",
+                                    color = colors.accent,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(info.downloadUrl)
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
+                                ) {
+                                    Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (isAr) "تحميل التحديث (APK)" else "Download Update (APK)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    info != null && !info.updateAvailable -> {
+                        Text(
+                            if (isAr) "✓ أنت تستخدم أحدث إصدار من نزّل (v${BuildConfig.VERSION_NAME})" else "✓ You're on the latest Nazzel release (v${BuildConfig.VERSION_NAME})",
+                            color = colors.success,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    updateState.error != null -> {
+                        Text(
+                            if (isAr) "تعذر التحقق من التحديثات الآن. تأكد من الاتصال بالإنترنت." else "Couldn't check for updates right now. Check your connection.",
+                            color = colors.danger,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { viewModel.checkForAppUpdate() },
+                    enabled = !updateState.checking,
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    if (updateState.checking) {
+                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = colors.accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isAr) "جاري البحث عن تحديثات..." else "Checking for updates...", fontSize = 12.sp)
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (isAr) "التحقق من تحديثات التطبيق" else "Check for App Updates",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
 

@@ -29,7 +29,19 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testReleaseUnitTest --no-daemon
 
+      - name: Decode release keystore (if configured)
+        if: ${{ secrets.NAZZEL_KEYSTORE_BASE64 != '' }}
+        env:
+          NAZZEL_KEYSTORE_BASE64: ${{ secrets.NAZZEL_KEYSTORE_BASE64 }}
+        run: |
+          echo "$NAZZEL_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nazzel-release.jks"
+          echo "NAZZEL_KEYSTORE_PATH=$RUNNER_TEMP/nazzel-release.jks" >> "$GITHUB_ENV"
+
       - name: Build multi-ABI & universal APKs
+        env:
+          NAZZEL_KEYSTORE_PASSWORD: ${{ secrets.NAZZEL_KEYSTORE_PASSWORD }}
+          NAZZEL_KEY_ALIAS: ${{ secrets.NAZZEL_KEY_ALIAS }}
+          NAZZEL_KEY_PASSWORD: ${{ secrets.NAZZEL_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Prepare versioned APKs

@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -58,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.itsmhmod.nazzel.data.AppLanguage
 import com.itsmhmod.nazzel.data.DownloadStatus
 import com.itsmhmod.nazzel.data.DownloadTask
@@ -68,6 +68,7 @@ import com.itsmhmod.nazzel.engine.StorageHelper
 import com.itsmhmod.nazzel.ui.NazzelViewModel
 import com.itsmhmod.nazzel.ui.components.AppleSegmentedControl
 import com.itsmhmod.nazzel.ui.components.FriendlyErrorBanner
+import com.itsmhmod.nazzel.ui.components.GradientProgressBar
 import com.itsmhmod.nazzel.ui.components.LtrBox
 import com.itsmhmod.nazzel.ui.components.NazzelCard
 import com.itsmhmod.nazzel.ui.components.StatusPill
@@ -139,24 +140,26 @@ fun QueueScreen(
                 }
             } else {
                 items(tasks, key = { it.id }) { task ->
-                    QueueTaskCard(
-                        task = task,
-                        strings = strings,
-                        language = settings.language,
-                        onCancel = { viewModel.cancelTask(task.id) },
-                        onRetry = { viewModel.retryTask(task.id) },
-                        onUpdateEngine = { viewModel.updateYtDlpEngine() },
-                        onOpen = {
-                            task.publicUriString?.let { uri ->
-                                StorageHelper.openMediaUri(context, uri, StorageHelper.guessMimeType(task.publicDisplayPath ?: "file.mp4"))
+                    Box(modifier = Modifier.animateItem()) {
+                        QueueTaskCard(
+                            task = task,
+                            strings = strings,
+                            language = settings.language,
+                            onCancel = { viewModel.cancelTask(task.id) },
+                            onRetry = { viewModel.retryTask(task.id) },
+                            onUpdateEngine = { viewModel.updateYtDlpEngine() },
+                            onOpen = {
+                                task.publicUriString?.let { uri ->
+                                    StorageHelper.openMediaUri(context, uri, StorageHelper.guessMimeType(task.publicDisplayPath ?: "file.mp4"))
+                                }
+                            },
+                            onShare = {
+                                task.publicUriString?.let { uri ->
+                                    StorageHelper.shareMediaUri(context, uri, StorageHelper.guessMimeType(task.publicDisplayPath ?: "file.mp4"), task.config.title)
+                                }
                             }
-                        },
-                        onShare = {
-                            task.publicUriString?.let { uri ->
-                                StorageHelper.shareMediaUri(context, uri, StorageHelper.guessMimeType(task.publicDisplayPath ?: "file.mp4"), task.config.title)
-                            }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         } else {
@@ -182,15 +185,44 @@ fun QueueScreen(
 
             if (history.isNotEmpty()) {
                 item(key = "clear_hist_row") {
+                    var showClearConfirm by remember { mutableStateOf(false) }
+                    if (showClearConfirm) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { showClearConfirm = false },
+                            containerColor = colors.surface,
+                            titleContentColor = colors.text,
+                            textContentColor = colors.text2,
+                            title = { Text(if (isAr) "مسح سجل المكتبة؟" else "Clear Library History?", fontWeight = FontWeight.Bold) },
+                            text = {
+                                Text(
+                                    if (isAr) "سيتم مسح القائمة من التطبيق فقط، ولن يتم حذف الملفات المحفوظة على جهازك."
+                                    else "This clears the list inside Nazzel only. Your saved files in Gallery/Music will remain untouched."
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    showClearConfirm = false
+                                    viewModel.clearHistory()
+                                }) {
+                                    Text(if (isAr) "مسح" else "Clear", color = colors.danger, fontWeight = FontWeight.Bold)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showClearConfirm = false }) {
+                                    Text(strings.cancel, color = colors.muted)
+                                }
+                            }
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         LtrBox {
-                            Text("Downloads/Nazzel", color = colors.muted, fontSize = 11.sp)
+                            Text("Movies/Nazzel · Music/Nazzel", color = colors.muted, fontSize = 11.sp)
                         }
-                        TextButton(onClick = viewModel::clearHistory) {
+                        TextButton(onClick = { showClearConfirm = true }) {
                             Text(strings.clearHistory, color = colors.danger, fontSize = 12.sp)
                         }
                     }
@@ -207,13 +239,15 @@ fun QueueScreen(
                 }
             } else {
                 items(filteredHistory, key = { it.id }) { item ->
-                    HistoryItemCard(
-                        item = item,
-                        strings = strings,
-                        onOpen = { item.uriString?.let { StorageHelper.openMediaUri(context, it, item.mimeType) } },
-                        onShare = { item.uriString?.let { StorageHelper.shareMediaUri(context, it, item.mimeType, item.title) } },
-                        onDelete = { viewModel.removeHistoryItem(item.id) }
-                    )
+                    Box(modifier = Modifier.animateItem()) {
+                        HistoryItemCard(
+                            item = item,
+                            strings = strings,
+                            onOpen = { item.uriString?.let { StorageHelper.openMediaUri(context, it, item.mimeType) } },
+                            onShare = { item.uriString?.let { StorageHelper.shareMediaUri(context, it, item.mimeType, item.title) } },
+                            onDelete = { viewModel.removeHistoryItem(item.id) }
+                        )
+                    }
                 }
             }
         }
@@ -304,20 +338,10 @@ private fun QueueTaskCard(
         }
 
         if (isActive) {
-            if (task.progress > 0f) {
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
-                    color = if (task.status == DownloadStatus.POST_PROCESSING) colors.warning else colors.accent,
-                    trackColor = colors.surface2
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
-                    color = colors.accent,
-                    trackColor = colors.surface2
-                )
-            }
+            GradientProgressBar(
+                progress = if (task.progress > 0f) animatedProgress else 0f,
+                isPostProcessing = task.status == DownloadStatus.POST_PROCESSING
+            )
 
             val metricsLine = when {
                 task.status == DownloadStatus.POST_PROCESSING -> strings.statusProcessing
@@ -440,8 +464,12 @@ private fun HistoryItemCard(
                     contentAlignment = Alignment.Center
                 ) {
                     if (!item.thumbnail.isNullOrBlank()) {
+                        val ctx = LocalContext.current
                         AsyncImage(
-                            model = item.thumbnail,
+                            model = ImageRequest.Builder(ctx)
+                                .data(item.thumbnail)
+                                .crossfade(260)
+                                .build(),
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
