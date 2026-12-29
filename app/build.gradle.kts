@@ -22,7 +22,7 @@ android {
         }
     }
 
-    // Build both a lean arm64-v8a APK (for Samsung A35 5G & modern phones)
+    // Build both a lean arm64-v8a APK (for modern 64-bit Android phones)
     // and a Universal APK (for any Android phone/tablet)
     splits {
         abi {
