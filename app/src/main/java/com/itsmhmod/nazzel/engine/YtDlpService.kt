@@ -103,12 +103,15 @@ class YtDlpService(
                 throw IllegalStateException("Media engine failed to initialize")
             }
 
+            val ytdlpCacheDir = File(appContext.cacheDir, "ytdlp_cache").apply { mkdirs() }
+
             fun buildReq(tikTokFallback: Boolean): YoutubeDLRequest = YoutubeDLRequest(cleanUrl).apply {
                 addOption("--dump-single-json")
                 addOption("--flat-playlist")
                 addOption("--no-warnings")
                 addOption("--skip-download")
                 addOption("--no-check-certificates")
+                addOption("--cache-dir", ytdlpCacheDir.absolutePath)
                 addOption("--socket-timeout", "18")
                 if (tikTokFallback) {
                     addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
@@ -344,6 +347,9 @@ class YtDlpService(
                 ?.takeIf { it.isNotBlank() }
                 ?.let { "$it - " } ?: ""
 
+            val ytdlpCacheDir = File(appContext.cacheDir, "ytdlp_cache").apply { mkdirs() }
+            val tempDir = File(workDir, "_tmp").apply { mkdirs() }
+
             val req = YoutubeDLRequest(config.url.trim()).apply {
                 addOption("--no-playlist")
                 addOption("--no-mtime")
@@ -355,8 +361,11 @@ class YtDlpService(
                 addOption("--retries", "3")
                 addOption("--fragment-retries", "3")
                 addOption("--no-check-certificates")
-                // Preserve full Arabic & Unicode titles safely
-                addOption("-o", "${workDir.absolutePath}/$prefix%(title).90s.%(ext)s")
+                addOption("--cache-dir", ytdlpCacheDir.absolutePath)
+                addOption("-P", workDir.absolutePath)
+                addOption("-P", "temp:${tempDir.absolutePath}")
+                // Preserve full Arabic & Unicode titles safely inside writable workDir
+                addOption("-o", "$prefix%(title).90s.%(ext)s")
 
                 val specific = config.specificFormatId
                 if (!specific.isNullOrBlank()) {
@@ -419,9 +428,11 @@ class YtDlpService(
             val outputFiles = workDir.walkTopDown()
                 .filter {
                     it.isFile &&
+                        !it.absolutePath.contains("/_tmp/") &&
                         !it.name.endsWith(".part") &&
                         !it.name.endsWith(".ytdl") &&
                         !it.name.endsWith(".temp") &&
+                        !it.name.endsWith(".tmp") &&
                         !it.name.endsWith(".webp") &&
                         !it.name.endsWith(".jpg") &&
                         !it.name.endsWith(".vtt") &&
@@ -495,16 +506,20 @@ class YtDlpService(
         }
         val info = analyzeUrl(url, cookiesContent)
         val workDir = File(appContext.cacheDir, "sub_${System.currentTimeMillis()}").apply { mkdirs() }
+        val ytdlpCacheDir = File(appContext.cacheDir, "ytdlp_cache").apply { mkdirs() }
         try {
             val req = YoutubeDLRequest(url.trim()).apply {
                 addOption("--no-playlist")
                 addOption("--skip-download")
                 addOption("--no-warnings")
+                addOption("--cache-dir", ytdlpCacheDir.absolutePath)
+                addOption("-P", workDir.absolutePath)
+                addOption("-P", "temp:${workDir.absolutePath}")
                 addOption("--write-subs")
                 addOption("--write-auto-subs")
                 addOption("--sub-langs", "$langPreference,en-orig,ar-orig")
                 addOption("--convert-subs", "srt")
-                addOption("-o", "${workDir.absolutePath}/sub.%(ext)s")
+                addOption("-o", "sub.%(ext)s")
                 prepareCookiesFile(cookiesContent)?.let {
                     addOption("--cookies", it.absolutePath)
                 }

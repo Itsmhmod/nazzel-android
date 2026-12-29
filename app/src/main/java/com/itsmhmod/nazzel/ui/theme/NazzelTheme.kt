@@ -134,22 +134,41 @@ val SnowPalette = NazzelColors(
 
 val LocalNazzelColors = staticCompositionLocalOf { ObsidianPalette }
 
+val CairoFontFamily = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.font.Font(com.itsmhmod.nazzel.R.font.cairo_regular, FontWeight.Normal),
+    androidx.compose.ui.text.font.Font(com.itsmhmod.nazzel.R.font.cairo_medium, FontWeight.Medium),
+    androidx.compose.ui.text.font.Font(com.itsmhmod.nazzel.R.font.cairo_semibold, FontWeight.SemiBold),
+    androidx.compose.ui.text.font.Font(com.itsmhmod.nazzel.R.font.cairo_bold, FontWeight.Bold)
+)
+
+val InterFontFamily = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.font.Font(com.itsmhmod.nazzel.R.font.inter_regular, FontWeight.Normal),
+    androidx.compose.ui.text.font.Font(com.itsmhmod.nazzel.R.font.inter_medium, FontWeight.Medium),
+    androidx.compose.ui.text.font.Font(com.itsmhmod.nazzel.R.font.inter_semibold, FontWeight.SemiBold),
+    androidx.compose.ui.text.font.Font(com.itsmhmod.nazzel.R.font.inter_bold, FontWeight.Bold)
+)
+
 /**
- * Arabic cursive script MUST use letterSpacing = 0.sp so connected letters never break or clip.
+ * Matches Nazzel Desktop typography: Cairo for Arabic RTL (0.sp letterSpacing), Inter for English LTR.
  */
 private fun typographyFor(language: AppLanguage): Typography {
     val isAr = language == AppLanguage.ARABIC
+    val family = if (isAr) CairoFontFamily else InterFontFamily
     val headingSpacing = if (isAr) 0.sp else (-0.4).sp
     val titleSpacing = if (isAr) 0.sp else (-0.2).sp
     return Typography(
-        headlineMedium = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp, letterSpacing = headingSpacing),
-        headlineSmall = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp, letterSpacing = headingSpacing),
-        titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp, letterSpacing = titleSpacing),
-        titleSmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, letterSpacing = 0.sp),
-        bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 22.sp, letterSpacing = 0.sp),
-        bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp, letterSpacing = 0.sp),
-        labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp, letterSpacing = 0.sp),
-        labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp, letterSpacing = 0.sp)
+        displaySmall = TextStyle(fontFamily = family, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp, letterSpacing = headingSpacing),
+        headlineMedium = TextStyle(fontFamily = family, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp, letterSpacing = headingSpacing),
+        headlineSmall = TextStyle(fontFamily = family, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp, letterSpacing = headingSpacing),
+        titleLarge = TextStyle(fontFamily = family, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp, letterSpacing = titleSpacing),
+        titleMedium = TextStyle(fontFamily = family, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp, letterSpacing = titleSpacing),
+        titleSmall = TextStyle(fontFamily = family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, letterSpacing = 0.sp),
+        bodyLarge = TextStyle(fontFamily = family, fontSize = 15.sp, fontWeight = FontWeight.Normal, lineHeight = 23.sp, letterSpacing = 0.sp),
+        bodyMedium = TextStyle(fontFamily = family, fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 22.sp, letterSpacing = 0.sp),
+        bodySmall = TextStyle(fontFamily = family, fontSize = 12.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp, letterSpacing = 0.sp),
+        labelLarge = TextStyle(fontFamily = family, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, letterSpacing = 0.sp),
+        labelMedium = TextStyle(fontFamily = family, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp, letterSpacing = 0.sp),
+        labelSmall = TextStyle(fontFamily = family, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp, letterSpacing = 0.sp)
     )
 }
 
@@ -200,6 +219,7 @@ fun NazzelTheme(
     }
 
     val direction = if (language == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val activeFontFamily = if (language == AppLanguage.ARABIC) CairoFontFamily else InterFontFamily
 
     CompositionLocalProvider(
         LocalNazzelColors provides palette,
@@ -207,8 +227,13 @@ fun NazzelTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = typographyFor(language),
-            content = content
-        )
+            typography = typographyFor(language)
+        ) {
+            androidx.compose.material3.ProvideTextStyle(
+                value = TextStyle(fontFamily = activeFontFamily)
+            ) {
+                content()
+            }
+        }
     }
 }
