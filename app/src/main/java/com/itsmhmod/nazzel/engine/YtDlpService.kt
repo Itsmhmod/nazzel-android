@@ -1,0 +1,477 @@
+package com.itsmhmod.nazzel.engine
+
+import android.content.Context
+import com.itsmhmod.nazzel.data.DownloadRequestConfig
+import com.itsmhmod.nazzel.data.MediaFormatOption
+import com.itsmhmod.nazzel.data.MediaInfo
+import com.itsmhmod.nazzel.data.PlaylistCalcResult
+import com.itsmhmod.nazzel.data.PlaylistEntry
+import com.itsmhmod.nazzel.data.TranscriptResult
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.ceil
+
+class YtDlpService(
+    private val appContext: Context,
+    private val engineManager: EngineManager
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun prepareCookiesFile(cookiesContent: String): File? {
+        if (cookiesContent.isBlank()) return null
+        val file = File(appContext.cacheDir, "nazzel_cookies.txt")
+        file.writeText(cookiesContent.trim(), Charsets.UTF_8)
+        return file
+    }
+
+    suspend fun analyzeUrl(url: String, cookiesContent: String = ""): MediaInfo =
+        withContext(Dispatchers.IO) {
+            if (!engineManager.initialize()) {
+                throw IllegalStateException("Media engine failed to initialize")
+            }
+            val cleanUrl = url.trim()
+            val req = YoutubeDLRequest(cleanUrl).apply {
+                addOption("--dump-single-json")
+                addOption("--flat-playlist")
+                addOption("--no-warnings")
+                addOption("--skip-download")
+                addOption("--socket-timeout", "20")
+                prepareCookiesFile(cookiesContent)?.let {
+                    addOption("--cookies", it.absolutePath)
+                }
+            }
+
+            val resp = YoutubeDL.getInstance().execute(req)
+            val rawOut = resp.out?.trim().orEmpty()
+            val jsonLine = rawOut.lineSequence()
+                .map { it.trim() }
+                .lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: throw IllegalStateException(
+                    resp.err?.trim()?.takeLast(250)?.ifBlank { null }
+                        ?: "Could not parse metadata for this URL"
+                )
+
+            val root = json.parseToJsonElement(jsonLine).jsonObject
+            parseMediaInfo(cleanUrl, root)
+        }
+
+    private fun parseMediaInfo(sourceUrl: String, root: JsonObject): MediaInfo {
+        val type = root["_type"]?.jsonPrimitive?.contentOrNull
+        val entriesJson = root["entries"] as? JsonArray
+        val isPlaylist = type == "playlist" || (entriesJson != null && entriesJson.isNotEmpty())
+
+        val title = root["title"]?.jsonPrimitive?.contentOrNull ?: "Untitled Media"
+        val id = root["id"]?.jsonPrimitive?.contentOrNull ?: System.currentTimeMillis().toString()
+        val uploader = root["uploader"]?.jsonPrimitive?.contentOrNull
+            ?: root["channel"]?.jsonPrimitive?.contentOrNull
+            ?: root["extractor_key"]?.jsonPrimitive?.contentOrNull
+            ?: ""
+        val extractor = root["extractor_key"]?.jsonPrimitive?.contentOrNull
+            ?: root["extractor"]?.jsonPrimitive?.contentOrNull
+            ?: "Web"
+        val duration = root["duration"]?.jsonPrimitive?.doubleOrNull
+        val thumbnail = extractBestThumbnail(root)
+
+        if (isPlaylist && entriesJson != null) {
+            val entries = entriesJson.mapIndexedNotNull { idx, elem ->
+                val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
+                val entryId = obj["id"]?.jsonPrimitive?.contentOrNull ?: "${idx + 1}"
+                val entryTitle = obj["title"]?.jsonPrimitive?.contentOrNull ?: "Video ${idx + 1}"
+                val rawEntryUrl = obj["url"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["webpage_url"]?.jsonPrimitive?.contentOrNull
+                val entryUrl = when {
+                    rawEntryUrl.isNullOrBlank() -> sourceUrl
+                    rawEntryUrl.startsWith("http://") || rawEntryUrl.startsWith("https://") -> rawEntryUrl
+                    extractor.contains("youtube", ignoreCase = true) -> "https://www.youtube.com/watch?v=$rawEntryUrl"
+                    else -> rawEntryUrl
+                }
+                val entryDuration = obj["duration"]?.jsonPrimitive?.doubleOrNull
+                val entryThumb = extractBestThumbnail(obj)
+                PlaylistEntry(
+                    index = idx + 1,
+                    id = entryId,
+                    title = entryTitle,
+                    url = entryUrl,
+                    durationSec = entryDuration,
+                    thumbnail = entryThumb,
+                    selected = true
+                )
+            }
+            val totalDur = entries.mapNotNull { it.durationSec }.sum().takeIf { it > 0.0 }
+            val playlistThumb = thumbnail ?: entries.firstOrNull { !it.thumbnail.isNullOrBlank() }?.thumbnail
+            return MediaInfo(
+                url = sourceUrl,
+                id = id,
+                title = title,
+                uploader = uploader,
+                durationSec = totalDur ?: duration,
+                thumbnail = playlistThumb,
+                extractor = extractor,
+                isPlaylist = true,
+                formats = emptyList(),
+                playlistEntries = entries
+            )
+        }
+
+        // Single video: parse detected formats with real sizes
+        val rawFormats = (root["formats"] as? JsonArray).orEmpty()
+        val bestAudioSize = rawFormats.mapNotNull { it as? JsonObject }
+            .filter {
+                val vc = it["vcodec"]?.jsonPrimitive?.contentOrNull
+                val ac = it["acodec"]?.jsonPrimitive?.contentOrNull
+                (vc == null || vc == "none") && ac != null && ac != "none"
+            }
+            .maxOfOrNull {
+                it["filesize"]?.jsonPrimitive?.longOrNull
+                    ?: it["filesize_approx"]?.jsonPrimitive?.longOrNull
+                    ?: 0L
+            } ?: 0L
+
+        val videoByHeight = LinkedHashMap<Int, MediaFormatOption>()
+        val audioOptions = mutableListOf<MediaFormatOption>()
+
+        for (elem in rawFormats) {
+            val f = elem as? JsonObject ?: continue
+            val fid = f["format_id"]?.jsonPrimitive?.contentOrNull ?: continue
+            val ext = f["ext"]?.jsonPrimitive?.contentOrNull ?: "mp4"
+            val vcodec = f["vcodec"]?.jsonPrimitive?.contentOrNull
+            val acodec = f["acodec"]?.jsonPrimitive?.contentOrNull
+            val height = f["height"]?.jsonPrimitive?.intOrNull
+            val fps = f["fps"]?.jsonPrimitive?.doubleOrNull?.toInt()
+            val rawSize = f["filesize"]?.jsonPrimitive?.longOrNull
+                ?: f["filesize_approx"]?.jsonPrimitive?.longOrNull
+
+            val hasVideo = vcodec != null && vcodec != "none" && height != null && height >= 144
+            val hasAudio = acodec != null && acodec != "none"
+
+            if (hasVideo && height != null) {
+                val estimatedTotal = when {
+                    rawSize == null -> null
+                    hasAudio -> rawSize
+                    bestAudioSize > 0 -> rawSize + bestAudioSize
+                    else -> rawSize
+                }
+                val fpsLabel = if (fps != null && fps >= 48) " ${fps}fps" else ""
+                val option = MediaFormatOption(
+                    formatId = fid,
+                    label = "${height}p$fpsLabel · ${ext.uppercase()}",
+                    ext = ext,
+                    height = height,
+                    fps = fps,
+                    filesizeBytes = estimatedTotal,
+                    vcodec = vcodec,
+                    acodec = acodec,
+                    isAudioOnly = false
+                )
+                val existing = videoByHeight[height]
+                val preferNew = existing == null ||
+                    (ext == "mp4" && existing.ext != "mp4") ||
+                    ((fps ?: 0) > (existing.fps ?: 0))
+                if (preferNew) {
+                    videoByHeight[height] = option
+                }
+            } else if (!hasVideo && hasAudio) {
+                val abr = f["abr"]?.jsonPrimitive?.doubleOrNull?.toInt()
+                val abrLabel = if (abr != null && abr > 0) "${abr}kbps" else "Audio"
+                audioOptions.add(
+                    MediaFormatOption(
+                        formatId = fid,
+                        label = "$abrLabel · ${ext.uppercase()}",
+                        ext = ext,
+                        height = null,
+                        fps = null,
+                        filesizeBytes = rawSize,
+                        vcodec = null,
+                        acodec = acodec,
+                        isAudioOnly = true
+                    )
+                )
+            }
+        }
+
+        val sortedVideo = videoByHeight.values.sortedByDescending { it.height ?: 0 }
+        val topAudio = audioOptions
+            .distinctBy { it.ext }
+            .sortedByDescending { it.filesizeBytes ?: 0L }
+            .take(3)
+
+        val subs = LinkedHashSet<String>()
+        (root["subtitles"] as? JsonObject)?.keys?.let { subs.addAll(it) }
+        (root["automatic_captions"] as? JsonObject)?.keys?.let { subs.addAll(it.take(8)) }
+
+        return MediaInfo(
+            url = sourceUrl,
+            id = id,
+            title = title,
+            uploader = uploader,
+            durationSec = duration,
+            thumbnail = thumbnail,
+            extractor = extractor,
+            isPlaylist = false,
+            formats = sortedVideo + topAudio,
+            playlistEntries = emptyList(),
+            subtitleLanguages = subs.toList()
+        )
+    }
+
+    private fun extractBestThumbnail(obj: JsonObject): String? {
+        val thumbs = obj["thumbnails"] as? JsonArray
+        if (thumbs != null && thumbs.isNotEmpty()) {
+            val best = thumbs.mapNotNull { it as? JsonObject }
+                .maxByOrNull { t ->
+                    val w = t["width"]?.jsonPrimitive?.intOrNull ?: 0
+                    val h = t["height"]?.jsonPrimitive?.intOrNull ?: 0
+                    val pref = t["preference"]?.jsonPrimitive?.intOrNull ?: 0
+                    (w.toLong() * h.toLong()) + pref * 10_000L
+                }
+            val url = best?.get("url")?.jsonPrimitive?.contentOrNull
+            if (!url.isNullOrBlank()) return url
+        }
+        return obj["thumbnail"]?.jsonPrimitive?.contentOrNull
+    }
+
+    suspend fun download(
+        config: DownloadRequestConfig,
+        processId: String,
+        cookiesContent: String = "",
+        onProgress: (progress: Float, etaSec: Long, line: String) -> Unit
+    ): List<SavedPublicFile> = withContext(Dispatchers.IO) {
+        if (!engineManager.initialize()) {
+            throw IllegalStateException("Media engine failed to initialize")
+        }
+
+        val workDir = File(appContext.cacheDir, "dl_$processId").apply {
+            if (exists()) deleteRecursively()
+            mkdirs()
+        }
+
+        try {
+            val prefix = config.filenamePrefix?.let { StorageHelper.sanitizeFileName(it) }
+                ?.takeIf { it.isNotBlank() }
+                ?.let { "$it - " } ?: ""
+
+            val req = YoutubeDLRequest(config.url.trim()).apply {
+                addOption("--no-playlist")
+                addOption("--no-mtime")
+                addOption("--newline")
+                addOption("--restrict-filenames")
+                addOption("-o", "${workDir.absolutePath}/$prefix%(title).80s.%(ext)s")
+
+                val specific = config.specificFormatId
+                if (!specific.isNullOrBlank()) {
+                    addOption("-f", "$specific+bestaudio/$specific/best")
+                    addOption("--merge-output-format", "mp4")
+                } else if (config.qualityPreset.isAudio) {
+                    val audioExt = config.qualityPreset.audioExt ?: "mp3"
+                    addOption("-x")
+                    addOption("--audio-format", audioExt)
+                    addOption("--audio-quality", "0")
+                    addOption("--add-metadata")
+                    if (audioExt == "mp3" || audioExt == "m4a" || audioExt == "flac") {
+                        addOption("--embed-thumbnail")
+                    }
+                } else {
+                    val maxH = config.qualityPreset.maxHeight
+                    val selector = if (maxH != null) {
+                        "bestvideo[height<=$maxH]+bestaudio/best[height<=$maxH]/best"
+                    } else {
+                        "bestvideo+bestaudio/best"
+                    }
+                    addOption("-f", selector)
+                    addOption("--merge-output-format", "mp4")
+                }
+
+                if (config.sponsorBlock) {
+                    addOption("--sponsorblock-remove", "sponsor,selfpromo,interaction")
+                }
+                if (config.embedSubtitles && !config.qualityPreset.isAudio) {
+                    addOption("--write-subs")
+                    addOption("--write-auto-subs")
+                    addOption("--sub-langs", config.subtitleLangs)
+                    addOption("--embed-subs")
+                }
+                if (config.splitChapters) {
+                    addOption("--split-chapters")
+                }
+                if (config.useAria2c && engineManager.state.value.aria2cAvailable) {
+                    addOption("--downloader", "libaria2c.so")
+                    addOption("--external-downloader-args", "aria2c:\"-x 8 -s 8 -k 1M\"")
+                }
+                prepareCookiesFile(cookiesContent)?.let {
+                    addOption("--cookies", it.absolutePath)
+                }
+            }
+
+            YoutubeDL.getInstance().execute(req, processId) { progress, etaInSeconds, line ->
+                onProgress(progress, etaInSeconds, line)
+            }
+
+            // Collect downloaded files (ignoring partial/temp files)
+            val outputFiles = workDir.walkTopDown()
+                .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".temp") }
+                .sortedByDescending { it.length() }
+                .toList()
+
+            if (outputFiles.isEmpty()) {
+                throw IllegalStateException("Download finished without producing an output file")
+            }
+
+            outputFiles.map { file ->
+                StorageHelper.saveToPublicDownloads(
+                    context = appContext,
+                    sourceFile = file,
+                    desiredFileName = file.name,
+                    subfolder = config.subfolderName
+                )
+            }
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    fun cancel(processId: String) {
+        runCatching {
+            YoutubeDL.getInstance().destroyProcessById(processId)
+        }
+    }
+
+    suspend fun calculatePlaylist(
+        url: String,
+        fromIndex: Int?,
+        toIndex: Int?,
+        dailyMinutes: Int?,
+        cookiesContent: String = ""
+    ): PlaylistCalcResult = withContext(Dispatchers.IO) {
+        val info = analyzeUrl(url, cookiesContent)
+        val entries = if (info.isPlaylist) info.playlistEntries else listOf(
+            PlaylistEntry(1, info.id, info.title, info.url, info.durationSec, info.thumbnail, true)
+        )
+        val start = (fromIndex ?: 1).coerceAtLeast(1)
+        val end = (toIndex ?: entries.size).coerceAtMost(entries.size)
+        val slice = entries.filter { it.index in start..end }
+        val totalSec = slice.mapNotNull { it.durationSec }.sum()
+        val finishDays = if (dailyMinutes != null && dailyMinutes > 0 && totalSec > 0) {
+            ceil((totalSec / 60.0) / dailyMinutes.toDouble()).toInt().coerceAtLeast(1)
+        } else null
+
+        PlaylistCalcResult(
+            title = info.title,
+            count = slice.size,
+            totalSeconds = totalSec,
+            at1x = StorageHelper.formatDuration(totalSec),
+            at125x = StorageHelper.formatDuration(totalSec / 1.25),
+            at15x = StorageHelper.formatDuration(totalSec / 1.5),
+            at175x = StorageHelper.formatDuration(totalSec / 1.75),
+            at2x = StorageHelper.formatDuration(totalSec / 2.0),
+            finishDays = finishDays
+        )
+    }
+
+    suspend fun extractTranscript(
+        url: String,
+        langPreference: String = "ar,en",
+        cookiesContent: String = ""
+    ): TranscriptResult = withContext(Dispatchers.IO) {
+        if (!engineManager.initialize()) {
+            throw IllegalStateException("Media engine failed to initialize")
+        }
+        val info = analyzeUrl(url, cookiesContent)
+        val workDir = File(appContext.cacheDir, "sub_${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            val req = YoutubeDLRequest(url.trim()).apply {
+                addOption("--no-playlist")
+                addOption("--skip-download")
+                addOption("--write-subs")
+                addOption("--write-auto-subs")
+                addOption("--sub-langs", "$langPreference,en-orig,ar-orig")
+                addOption("--convert-subs", "srt")
+                addOption("-o", "${workDir.absolutePath}/sub.%(ext)s")
+                prepareCookiesFile(cookiesContent)?.let {
+                    addOption("--cookies", it.absolutePath)
+                }
+            }
+            YoutubeDL.getInstance().execute(req)
+
+            val subFile = workDir.listFiles()
+                ?.firstOrNull { it.isFile && (it.extension.equals("srt", true) || it.extension.equals("vtt", true)) }
+                ?: throw IllegalStateException("No subtitles or auto-captions found for this video")
+
+            val raw = subFile.readText(Charsets.UTF_8)
+            val clean = cleanSubtitlesToProse(raw)
+            val detectedLang = subFile.nameWithoutExtension.substringAfterLast('.', langPreference)
+
+            TranscriptResult(
+                title = info.title,
+                language = detectedLang,
+                cleanText = clean,
+                rawSrt = raw
+            )
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    suspend fun downloadCoverImage(imageUrl: String, title: String): SavedPublicFile =
+        withContext(Dispatchers.IO) {
+            val ext = when {
+                imageUrl.contains(".png", ignoreCase = true) -> "png"
+                imageUrl.contains(".webp", ignoreCase = true) -> "webp"
+                else -> "jpg"
+            }
+            val tmp = File(appContext.cacheDir, "cover_${System.currentTimeMillis()}.$ext")
+            try {
+                val conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    setRequestProperty("User-Agent", "Nazzel-Mobile/1.0")
+                }
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                }
+                val fileName = "${StorageHelper.sanitizeFileName(title, "cover")}_cover.$ext"
+                StorageHelper.saveToPublicDownloads(
+                    context = appContext,
+                    sourceFile = tmp,
+                    desiredFileName = fileName,
+                    subfolder = "Covers"
+                )
+            } finally {
+                tmp.delete()
+            }
+        }
+
+    private fun cleanSubtitlesToProse(raw: String): String {
+        val seen = LinkedHashSet<String>()
+        val tsRegex = Regex("^\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{3}\\s*-->.*$")
+        val numRegex = Regex("^\\d+$")
+        val tagRegex = Regex("<[^>]+>")
+
+        for (rawLine in raw.lineSequence()) {
+            val line = rawLine.trim()
+                .replace(tagRegex, "")
+                .replace("&nbsp;", " ")
+                .replace("&amp;", "&")
+                .trim()
+            if (line.isBlank()) continue
+            if (line.startsWith("WEBVTT") || line.startsWith("Kind:") || line.startsWith("Language:")) continue
+            if (numRegex.matches(line) || tsRegex.matches(line)) continue
+            seen.add(line)
+        }
+        return seen.joinToString(" ")
+    }
+}

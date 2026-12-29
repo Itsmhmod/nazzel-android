@@ -1,0 +1,766 @@
+package com.itsmhmod.nazzel.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Merge
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Transform
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.itsmhmod.nazzel.data.AppLanguage
+import com.itsmhmod.nazzel.data.StudioOperation
+import com.itsmhmod.nazzel.engine.SavedPublicFile
+import com.itsmhmod.nazzel.engine.StorageHelper
+import com.itsmhmod.nazzel.ui.NazzelViewModel
+import com.itsmhmod.nazzel.ui.StudioUiState
+import com.itsmhmod.nazzel.ui.components.NazzelCard
+import com.itsmhmod.nazzel.ui.components.StatusPill
+import com.itsmhmod.nazzel.ui.i18n.Strings
+import com.itsmhmod.nazzel.ui.theme.LocalNazzelColors
+
+private enum class ActiveStudioTool {
+    CONVERTER, MERGER, PLAYLIST_CALC, TRANSCRIPT, COVER, FFPROBE
+}
+
+@Composable
+fun StudioScreen(
+    viewModel: NazzelViewModel,
+    strings: Strings,
+    language: AppLanguage
+) {
+    val colors = LocalNazzelColors.current
+    val studio by viewModel.studioState.collectAsState()
+    var activeTool by rememberSaveable { mutableStateOf<ActiveStudioTool?>(null) }
+
+    if (activeTool == null) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(strings.studioTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(strings.studioSubtitle, color = colors.muted, fontSize = 12.sp)
+                }
+            }
+
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StudioGridTile(
+                        title = strings.toolConverter,
+                        desc = strings.toolConverterDesc,
+                        badge = "100% Offline",
+                        icon = Icons.Rounded.Transform,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.CONVERTER }
+                    )
+                    StudioGridTile(
+                        title = strings.toolMerger,
+                        desc = strings.toolMergerDesc,
+                        badge = "100% Offline",
+                        icon = Icons.Rounded.Merge,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.MERGER }
+                    )
+                }
+            }
+
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StudioGridTile(
+                        title = strings.toolPlaylistCalc,
+                        desc = strings.toolPlaylistCalcDesc,
+                        badge = "yt-dlp",
+                        icon = Icons.Rounded.Calculate,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.PLAYLIST_CALC }
+                    )
+                    StudioGridTile(
+                        title = strings.toolTranscript,
+                        desc = strings.toolTranscriptDesc,
+                        badge = "SRT / TXT",
+                        icon = Icons.Rounded.Description,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.TRANSCRIPT }
+                    )
+                }
+            }
+
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StudioGridTile(
+                        title = strings.toolCover,
+                        desc = strings.toolCoverDesc,
+                        badge = "HD Art",
+                        icon = Icons.Rounded.Image,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.COVER }
+                    )
+                    StudioGridTile(
+                        title = strings.toolProbe,
+                        desc = strings.toolProbeDesc,
+                        badge = "100% Offline",
+                        icon = Icons.Rounded.Info,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.clearStudioResult(); activeTool = ActiveStudioTool.FFPROBE }
+                    )
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    } else {
+        val toolTitle = when (activeTool!!) {
+            ActiveStudioTool.CONVERTER -> strings.toolConverter
+            ActiveStudioTool.MERGER -> strings.toolMerger
+            ActiveStudioTool.PLAYLIST_CALC -> strings.toolPlaylistCalc
+            ActiveStudioTool.TRANSCRIPT -> strings.toolTranscript
+            ActiveStudioTool.COVER -> strings.toolCover
+            ActiveStudioTool.FFPROBE -> strings.toolProbe
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(onClick = { activeTool = null }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = colors.text)
+                    }
+                    Text(toolTitle, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                }
+            }
+
+            item {
+                when (activeTool!!) {
+                    ActiveStudioTool.CONVERTER -> ConverterToolPanel(viewModel, studio, strings, language)
+                    ActiveStudioTool.MERGER -> MergerToolPanel(viewModel, studio, strings)
+                    ActiveStudioTool.PLAYLIST_CALC -> PlaylistCalcToolPanel(viewModel, studio, strings)
+                    ActiveStudioTool.TRANSCRIPT -> TranscriptToolPanel(viewModel, studio, strings)
+                    ActiveStudioTool.COVER -> CoverGrabberToolPanel(viewModel, studio, strings)
+                    ActiveStudioTool.FFPROBE -> FfprobeToolPanel(viewModel, studio, strings)
+                }
+            }
+
+            if (studio.busy) {
+                item {
+                    NazzelCard {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.accent)
+                            Column {
+                                Text(strings.processingOffline, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                if (studio.statusText.isNotBlank()) {
+                                    Text(studio.statusText, color = colors.muted, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (studio.error != null) {
+                item {
+                    Surface(
+                        color = colors.dangerSoft,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.danger.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(studio.error.orEmpty(), color = colors.danger, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                    }
+                }
+            }
+
+            if (studio.lastSavedFile != null) {
+                item {
+                    SavedOutputBanner(studio.lastSavedFile!!, strings)
+                }
+            }
+
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun StudioGridTile(
+    title: String,
+    desc: String,
+    badge: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colors = LocalNazzelColors.current
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.accentSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                }
+                StatusPill(
+                    text = badge,
+                    dotColor = if (badge.contains("Offline")) colors.success else colors.accent,
+                    backgroundColor = if (badge.contains("Offline")) colors.successSoft else colors.accentSoft
+                )
+            }
+            Text(title, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(desc, color = colors.muted, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun SavedOutputBanner(saved: SavedPublicFile, strings: Strings) {
+    val colors = LocalNazzelColors.current
+    val context = LocalContext.current
+    Surface(
+        color = colors.successSoft,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, colors.success.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "${strings.outputSavedTo}: ${saved.displayPath} (${StorageHelper.formatBytes(saved.fileSizeBytes)})",
+                color = colors.success,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { StorageHelper.openMediaUri(context, saved.uriString, saved.mimeType) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.openFile, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = { StorageHelper.shareMediaUri(context, saved.uriString, saved.mimeType, saved.fileName) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.shareFile, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConverterToolPanel(
+    viewModel: NazzelViewModel,
+    studio: StudioUiState,
+    strings: Strings,
+    language: AppLanguage
+) {
+    val colors = LocalNazzelColors.current
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) viewModel.pickConverterFile(uri)
+    }
+
+    NazzelCard(elevated = true) {
+        OutlinedButton(
+            onClick = { filePicker.launch("*/*") },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = colors.accent)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (studio.converterFileName.isNotBlank()) "${strings.selectedFile}: ${studio.converterFileName}"
+                else strings.pickVideoOrAudio,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 13.sp
+            )
+        }
+
+        // Operation Chips
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StudioOperation.entries.forEach { op ->
+                val selected = studio.converterOperation == op
+                FilterChip(
+                    selected = selected,
+                    onClick = { viewModel.setConverterOperation(op) },
+                    label = { Text(if (language == AppLanguage.ARABIC) op.titleAr else op.titleEn, fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = colors.accentSoft,
+                        selectedLabelColor = colors.accent,
+                        containerColor = colors.inputBg,
+                        labelColor = colors.text2
+                    )
+                )
+            }
+        }
+
+        Text(
+            if (language == AppLanguage.ARABIC) studio.converterOperation.subtitleAr else studio.converterOperation.subtitleEn,
+            color = colors.muted,
+            fontSize = 12.sp
+        )
+
+        if (studio.converterOperation == StudioOperation.TARGET_SIZE) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("8" to "Discord 8MB", "16" to "WhatsApp 16MB", "25" to "Email 25MB").forEach { (mb, label) ->
+                    FilterChip(
+                        selected = studio.targetMbInput == mb,
+                        onClick = { viewModel.setTargetMb(mb) },
+                        label = { Text(label, fontSize = 11.sp) }
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = studio.targetMbInput,
+                onValueChange = viewModel::setTargetMb,
+                label = { Text(strings.targetMbLabel, fontSize = 12.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = studio.trimStartInput,
+                onValueChange = viewModel::setTrimStart,
+                label = { Text(strings.trimStartOptional, fontSize = 11.sp) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            OutlinedTextField(
+                value = studio.trimEndInput,
+                onValueChange = viewModel::setTrimEnd,
+                label = { Text(strings.trimEndOptional, fontSize = 11.sp) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp)
+            )
+        }
+
+        Button(
+            onClick = { viewModel.runFfmpegConverter() },
+            enabled = studio.converterUri != null && !studio.busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
+        ) {
+            Text(strings.runTool, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun MergerToolPanel(
+    viewModel: NazzelViewModel,
+    studio: StudioUiState,
+    strings: Strings
+) {
+    val colors = LocalNazzelColors.current
+    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) viewModel.pickMergeFiles(uris)
+    }
+
+    NazzelCard(elevated = true) {
+        OutlinedButton(
+            onClick = { multiPicker.launch("video/*") },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = colors.accent)
+            Spacer(Modifier.width(8.dp))
+            Text(strings.pickVideosToMerge, fontSize = 13.sp)
+        }
+
+        if (studio.mergeNames.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.inputBg)
+                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                studio.mergeNames.forEachIndexed { idx, name ->
+                    Text("${idx + 1}. $name", color = colors.text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        Button(
+            onClick = { viewModel.runLosslessMerge() },
+            enabled = studio.mergeUris.size >= 2 && !studio.busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
+        ) {
+            Text("${strings.runTool} (${studio.mergeUris.size})", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun PlaylistCalcToolPanel(
+    viewModel: NazzelViewModel,
+    studio: StudioUiState,
+    strings: Strings
+) {
+    val colors = LocalNazzelColors.current
+    NazzelCard(elevated = true) {
+        OutlinedTextField(
+            value = studio.calcUrl,
+            onValueChange = viewModel::updateCalcUrl,
+            placeholder = { Text(strings.urlPlaceholder, fontSize = 12.sp, color = colors.muted) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = studio.calcFrom,
+                onValueChange = viewModel::updateCalcFrom,
+                label = { Text(strings.rangeFrom, fontSize = 11.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            OutlinedTextField(
+                value = studio.calcTo,
+                onValueChange = viewModel::updateCalcTo,
+                label = { Text(strings.rangeTo, fontSize = 11.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            OutlinedTextField(
+                value = studio.calcDailyMinutes,
+                onValueChange = viewModel::updateCalcDaily,
+                label = { Text("Min/day", fontSize = 11.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1.2f),
+                shape = RoundedCornerShape(10.dp)
+            )
+        }
+        Button(
+            onClick = { viewModel.runPlaylistCalculator() },
+            enabled = studio.calcUrl.isNotBlank() && !studio.busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
+        ) {
+            Text(strings.calculateBtn, fontWeight = FontWeight.Bold)
+        }
+
+        studio.calcResult?.let { res ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.inputBg)
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("${res.title} (${res.count} videos)", color = colors.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                SpeedRow("1.0x", res.at1x)
+                SpeedRow("1.25x", res.at125x)
+                SpeedRow("1.5x", res.at15x)
+                SpeedRow("1.75x", res.at175x)
+                SpeedRow("2.0x", res.at2x)
+                if (res.finishDays != null) {
+                    Text(
+                        "Finish in ~${res.finishDays} days at ${studio.calcDailyMinutes} min/day",
+                        color = colors.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedRow(speed: String, duration: String) {
+    val colors = LocalNazzelColors.current
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(speed, color = colors.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(duration, color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+    }
+}
+
+@Composable
+private fun TranscriptToolPanel(
+    viewModel: NazzelViewModel,
+    studio: StudioUiState,
+    strings: Strings
+) {
+    val colors = LocalNazzelColors.current
+    val clipboard = LocalClipboardManager.current
+
+    NazzelCard(elevated = true) {
+        OutlinedTextField(
+            value = studio.transcriptUrl,
+            onValueChange = viewModel::updateTranscriptUrl,
+            placeholder = { Text(strings.urlPlaceholder, fontSize = 12.sp, color = colors.muted) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        )
+        Button(
+            onClick = { viewModel.runTranscriptExtractor() },
+            enabled = studio.transcriptUrl.isNotBlank() && !studio.busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
+        ) {
+            Text(strings.extractTranscriptBtn, fontWeight = FontWeight.Bold)
+        }
+
+        studio.transcriptResult?.let { res ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(res.cleanText))
+                        viewModel.showToast(strings.copiedToast)
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.copyTextBtn, fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { viewModel.saveTranscriptFile(asSrt = false) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
+                    Text(strings.saveTxtBtn, fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { viewModel.saveTranscriptFile(asSrt = true) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
+                    Text(strings.saveSrtBtn, fontSize = 11.sp)
+                }
+            }
+
+            Surface(
+                color = colors.inputBg,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    res.cleanText.take(2500),
+                    color = colors.text2,
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoverGrabberToolPanel(
+    viewModel: NazzelViewModel,
+    studio: StudioUiState,
+    strings: Strings
+) {
+    val colors = LocalNazzelColors.current
+    NazzelCard(elevated = true) {
+        OutlinedTextField(
+            value = studio.coverUrlInput,
+            onValueChange = viewModel::updateCoverUrlInput,
+            placeholder = { Text(strings.urlPlaceholder, fontSize = 12.sp, color = colors.muted) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        )
+        Button(
+            onClick = { viewModel.fetchHdCover() },
+            enabled = studio.coverUrlInput.isNotBlank() && !studio.busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
+        ) {
+            Text(strings.fetchCoverBtn, fontWeight = FontWeight.Bold)
+        }
+
+        studio.coverImageUrl?.let { imgUrl ->
+            AsyncImage(
+                model = imgUrl,
+                contentDescription = studio.coverTitle,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.inputBg)
+            )
+            Text(studio.coverTitle, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Button(
+                onClick = { viewModel.saveHdCover() },
+                enabled = !studio.busy,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.bg)
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.saveCoverBtn, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FfprobeToolPanel(
+    viewModel: NazzelViewModel,
+    studio: StudioUiState,
+    strings: Strings
+) {
+    val colors = LocalNazzelColors.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) viewModel.runFfprobeOnUri(uri)
+    }
+
+    NazzelCard(elevated = true) {
+        Button(
+            onClick = { picker.launch("*/*") },
+            enabled = !studio.busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.ctaBg, contentColor = colors.ctaText)
+        ) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(strings.inspectFileBtn, fontWeight = FontWeight.Bold)
+        }
+
+        studio.probeResult?.let { res ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.inputBg)
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(res.fileName, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                SpeedRow("Container", res.formatName)
+                SpeedRow("Duration", StorageHelper.formatDuration(res.durationSec))
+                SpeedRow("File Size", StorageHelper.formatBytes(res.sizeBytes))
+                res.bitRate?.let { SpeedRow("Bitrate", "${it / 1000} kbps") }
+
+                Spacer(Modifier.height(4.dp))
+                res.streams.forEach { s ->
+                    val detail = buildString {
+                        append("#${s.index} ${s.codecType.uppercase()} · ${s.codecName}")
+                        if (s.width != null && s.height != null) append(" · ${s.width}x${s.height}")
+                        if (s.sampleRate != null) append(" · ${s.sampleRate}Hz")
+                        if (s.channels != null) append(" (${s.channels}ch)")
+                    }
+                    Text(detail, color = colors.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}

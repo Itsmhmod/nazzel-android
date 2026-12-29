@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Mapped from Nazzel 64x64 SVG into 108x108 adaptive icon safe zone (centered at 54,54) -->
+    <group
+        android:translateX="22"
+        android:translateY="22">
+        <path
+            android:pathData="M32,16 L32,38"
+            android:strokeWidth="4.5"
+            android:strokeColor="#FAFAFA"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M22,30 L32,40 L42,30"
+            android:strokeWidth="4.5"
+            android:strokeColor="#FAFAFA"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M18,47 L46,47"
+            android:strokeWidth="4.5"
+            android:strokeColor="#FAFAFA"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#38BDF8"
+            android:pathData="M48,12 A4,4 0 1,1 47.99,12 Z" />
+    </group>
+</vector>
