@@ -115,9 +115,9 @@ Head to the **[Latest Release](https://github.com/Itsmhmod/nazzel-android/releas
 
 | APK Build | Best For | Size |
 | :--- | :--- | :---: |
-| **`Nazzel-Mobile-v*-arm64-v8a.apk`** | **Recommended** — 95% of modern phones (Samsung Galaxy A/S/Z, Xiaomi, Oppo, Realme, Pixel, OnePlus) | **~55 MB** |
-| **`Nazzel-Mobile-v*-armeabi-v7a.apk`** | Older or budget 32-bit Android devices | **~48 MB** |
-| **`Nazzel-Mobile-v*-universal.apk`** | Universal build for any Android phone, tablet, or emulator if unsure | **~193 MB** |
+| **`Nazzel-Mobile-v*-arm64-v8a.apk`** | **Recommended** — 95% of modern phones (Samsung Galaxy A/S/Z, Xiaomi, Oppo, Realme, Pixel, OnePlus) | **~65 MB** |
+| **`Nazzel-Mobile-v*-armeabi-v7a.apk`** | Older or budget 32-bit Android devices | **~59 MB** |
+| **`Nazzel-Mobile-v*-universal.apk`** | Universal build for any Android phone, tablet, or emulator if unsure | **~204 MB** |
 
 > All official releases (`v4.1.0+`) are signed with the same permanent `Nazzel Mobile` release certificate and include `SHA256SUMS.txt` verification. Future updates can be checked directly inside **Settings → Check for App Updates**.
 
@@ -131,7 +131,7 @@ cd nazzel-android
 ./gradlew testReleaseUnitTest assembleRelease --no-daemon
 ```
 
-R8-minified, multi-ABI APKs are generated under `app/build/outputs/apk/release/`.
+Multi-ABI release APKs are generated under `app/build/outputs/apk/release/`.
 
 ---
 
@@ -145,6 +145,6 @@ R8-minified, multi-ABI APKs are generated under `app/build/outputs/apk/release/`
 - **جاهز لواتساب والمعرض فورًا:** وضع توافق **H.264 MP4** شغّال افتراضيًا عشان الفيديوهات تشتغل وتتبعت على واتساب وإنستجرام بدون شاشة سوداء، وبتتحفظ مباشرة في `Movies/Nazzel` و `Music/Nazzel`.
 - **تحميل جماعي وسريع:** الصق كذا رابط تحت بعض وحمّل **فيديوهين في نفس الوقت** مع دعم استكمال التحميل وفحص مساحة التخزين.
 - **6 أدوات أوفلاين في الاستوديو:** ضغط الفيديو لحجم محدد (واتساب 16MB / ديسكورد 8MB / تيليجرام 50MB)، استخراج MP3، دمج الفيديوهات مع ترتيبها، قص وتسريع وإنشاء GIF، حاسبة قوائم التشغيل، استخراج النصوص والترجمة، جالب الغلاف HD، ومعلومات الملفات.
-- **مناسب لكل أجهزة أندرويد (من أندرويد 7 لحد أندرويد 15):** حمّل نسخة **`arm64-v8a`** (حجمها ~55 MB بس) لمعظم الموبايلات الحديثة من [صفحة الإصدارات](https://github.com/Itsmhmod/nazzel-android/releases/latest).
+- **مناسب لكل أجهزة أندرويد (من أندرويد 7 لحد أندرويد 15):** حمّل نسخة **`arm64-v8a`** (حجمها ~65 MB) لمعظم الموبايلات الحديثة من [صفحة الإصدارات](https://github.com/Itsmhmod/nazzel-android/releases/latest).
 
 </div>
