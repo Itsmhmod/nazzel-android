@@ -163,65 +163,92 @@ enum class StudioOperation(
     val titleEn: String,
     val titleAr: String,
     val subtitleEn: String,
-    val subtitleAr: String
+    val subtitleAr: String,
+    val requiresVideo: Boolean = true
 ) {
     TARGET_SIZE(
         "target-size",
         "Exact Target MB",
-        "ضغط لحجم محدد (MB)",
+        "ضغط لحجم معين (MB)",
         "Discord 8MB, WhatsApp 16MB, Email 25MB or custom",
-        "ديسكورد 8MB، واتساب 16MB، إيميل 25MB أو مخصص"
+        "اختر حجمًا محددًا لواتساب أو ديسكورد أو أي حجم تريده",
+        requiresVideo = true
+    ),
+    TRIM_ONLY(
+        "trim-only",
+        "Quick Cut (No Re-encode)",
+        "قص سريع (نفس الجودة)",
+        "Cut a segment in seconds without losing quality",
+        "اقطع جزءًا من الفيديو أو الصوت في ثوانٍ بدون إعادة ضغط",
+        requiresVideo = false
     ),
     TO_MP3(
         "to-mp3",
         "Extract MP3",
         "استخراج صوت MP3",
         "High-quality VBR MP3 audio",
-        "استخراج صوت MP3 بجودة عالية"
+        "تحويل الفيديو لملف صوتي MP3 بجودة عالية",
+        requiresVideo = false
     ),
     COMPRESS(
         "compress",
         "Smart Compress",
-        "ضغط ذكي للفيديو",
+        "ضغط تلقائي للفيديو",
         "Balanced 720p H.264 shrink for sharing",
-        "تقليل الحجم مع الحفاظ على الوضوح"
+        "تقليل حجم الفيديو بشكل ملحوظ مع الحفاظ على الوضوح",
+        requiresVideo = true
     ),
     TO_MP4(
         "to-mp4",
-        "Convert to MP4",
-        "تحويل إلى MP4",
+        "WhatsApp MP4",
+        "تحويل لواتساب (MP4)",
         "Universal H.264 + AAC (WhatsApp/Gallery ready)",
-        "تحويل لصيغة متوافقة مع واتساب وكل الأجهزة"
+        "تحويل الفيديو لصيغة تعمل على واتساب وكل الأجهزة بدون شاشة سوداء",
+        requiresVideo = true
     ),
     TO_GIF(
         "to-gif",
         "Create GIF",
-        "إنشاء صورة متحركة GIF",
-        "Smooth 12fps 480px animated clip",
-        "تحويل مقطع إلى GIF سلس"
+        "تحويل إلى GIF",
+        "Smooth 12fps 480px animated clip (auto-caps long clips at 15s)",
+        "تحويل مقطع قصير لصورة متحركة GIF (أول 15 ثانية تلقائيًا لو بدون قص)",
+        requiresVideo = true
     ),
     MUTE(
         "mute",
-        "Mute Audio",
-        "كتم الصوت",
+        "Remove Audio",
+        "إزالة الصوت",
         "Instant lossless video copy without audio",
-        "إزالة الصوت فورًا بدون إعادة ضغط"
+        "حذف الصوت من الفيديو فورًا بدون تقليل الجودة",
+        requiresVideo = true
     ),
     SPEED_1_5X(
         "speed-1.5x",
         "Speed 1.5x",
         "تسريع 1.5x",
-        "Accelerate video & audio to 1.5x",
-        "تسريع الفيديو والصوت 1.5 مرة"
+        "Accelerate video or audio to 1.5x",
+        "تسريع الفيديو أو الصوت مرة ونصف",
+        requiresVideo = false
     ),
     SPEED_2X(
         "speed-2x",
         "Speed 2.0x",
-        "تسريع 2.0x",
-        "Double video & audio speed",
-        "مضاعفة سرعة الفيديو والصوت"
+        "تسريع 2x",
+        "Double video or audio speed",
+        "مضاعفة سرعة الفيديو أو الصوت",
+        requiresVideo = false
     )
 }
+
+data class QuickMediaMeta(
+    val displayName: String,
+    val sizeBytes: Long,
+    val durationSec: Double?,
+    val width: Int? = null,
+    val height: Int? = null,
+    val hasVideo: Boolean = true,
+    val hasAudio: Boolean = true
+)
 
 data class FfprobeStreamInfo(
     val index: Int,
@@ -229,6 +256,7 @@ data class FfprobeStreamInfo(
     val codecName: String,
     val width: Int?,
     val height: Int?,
+    val fps: Int? = null,
     val bitRate: Long?,
     val sampleRate: String?,
     val channels: Int?
@@ -240,12 +268,15 @@ data class FfprobeResult(
     val durationSec: Double?,
     val sizeBytes: Long?,
     val bitRate: Long?,
-    val streams: List<FfprobeStreamInfo>
+    val streams: List<FfprobeStreamInfo>,
+    val isWhatsAppCompatible: Boolean = true,
+    val hasVideoStream: Boolean = true
 )
 
 data class PlaylistCalcResult(
     val title: String,
     val count: Int,
+    val skippedCount: Int = 0,
     val totalSeconds: Double,
     val at1x: String,
     val at125x: String,

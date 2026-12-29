@@ -13,8 +13,8 @@ android {
         applicationId = "com.itsmhmod.nazzel"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "4.2.2"
+        versionCode = 13
+        versionName = "4.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

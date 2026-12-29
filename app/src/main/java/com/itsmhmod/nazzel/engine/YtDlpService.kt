@@ -692,10 +692,17 @@ class YtDlpService(
         val entries = if (info.isPlaylist) info.playlistEntries else listOf(
             PlaylistEntry(1, info.id, info.title, info.url, info.durationSec, info.thumbnail, true)
         )
-        val start = (fromIndex ?: 1).coerceAtLeast(1)
-        val end = (toIndex ?: entries.size).coerceAtMost(entries.size)
+        var start = (fromIndex ?: 1).coerceAtLeast(1)
+        var end = (toIndex ?: entries.size).coerceAtMost(entries.size)
+        if (start > end) {
+            val tmp = start
+            start = end
+            end = tmp
+        }
         val slice = entries.filter { it.index in start..end }
-        val totalSec = slice.mapNotNull { it.durationSec }.sum()
+        val validDurations = slice.mapNotNull { it.durationSec?.takeIf { d -> d > 0.0 } }
+        val skipped = (slice.size - validDurations.size).coerceAtLeast(0)
+        val totalSec = validDurations.sum()
         val finishDays = if (dailyMinutes != null && dailyMinutes > 0 && totalSec > 0) {
             ceil((totalSec / 60.0) / dailyMinutes.toDouble()).toInt().coerceAtLeast(1)
         } else null
@@ -703,6 +710,7 @@ class YtDlpService(
         PlaylistCalcResult(
             title = info.title,
             count = slice.size,
+            skippedCount = skipped,
             totalSeconds = totalSec,
             at1x = StorageHelper.formatDuration(totalSec),
             at125x = StorageHelper.formatDuration(totalSec / 1.25),
@@ -716,43 +724,91 @@ class YtDlpService(
     suspend fun extractTranscript(
         url: String,
         langPreference: String = "ar,en",
-        cookiesContent: String = ""
+        cookiesContent: String = "",
+        processId: String = "studio_transcript"
     ): TranscriptResult = withContext(Dispatchers.IO) {
         if (!engineManager.initialize()) {
             throw IllegalStateException("Media engine failed to initialize")
         }
-        val info = analyzeUrl(url, cookiesContent)
+        val cleanUrl = url.trim()
         val workDir = File(appContext.cacheDir, "sub_${System.currentTimeMillis()}").apply { mkdirs() }
         val ytdlpCacheDir = File(appContext.cacheDir, "ytdlp_cache").apply { mkdirs() }
+
+        // Respect exact user language choice!
+        val requestedLangs = when (langPreference.trim().lowercase()) {
+            "ar" -> "ar,ar-orig"
+            "en" -> "en,en-orig"
+            else -> "ar,ar-orig,en,en-orig"
+        }
+
+        fun buildReq(ytFallback: Boolean): YoutubeDLRequest = YoutubeDLRequest(cleanUrl).apply {
+            addOption("--no-playlist")
+            addOption("--skip-download")
+            addOption("--no-warnings")
+            addOption("--no-check-certificates")
+            addOption("--cache-dir", ytdlpCacheDir.absolutePath)
+            addOption("-P", workDir.absolutePath)
+            addOption("-P", "temp:${workDir.absolutePath}")
+            addOption("--write-info-json")
+            addOption("--write-subs")
+            addOption("--write-auto-subs")
+            addOption("--sub-langs", requestedLangs)
+            addOption("--convert-subs", "srt")
+            addOption("-o", "sub.%(ext)s")
+            if (ytFallback) {
+                addOption("--extractor-args", "youtube:player_client=android_vr,tv,web")
+            }
+            prepareCookiesFile(cookiesContent)?.let {
+                addOption("--cookies", it.absolutePath)
+            }
+        }
+
         try {
-            val req = YoutubeDLRequest(url.trim()).apply {
-                addOption("--no-playlist")
-                addOption("--skip-download")
-                addOption("--no-warnings")
-                addOption("--cache-dir", ytdlpCacheDir.absolutePath)
-                addOption("-P", workDir.absolutePath)
-                addOption("-P", "temp:${workDir.absolutePath}")
-                addOption("--write-subs")
-                addOption("--write-auto-subs")
-                addOption("--sub-langs", "$langPreference,en-orig,ar-orig")
-                addOption("--convert-subs", "srt")
-                addOption("-o", "sub.%(ext)s")
-                prepareCookiesFile(cookiesContent)?.let {
-                    addOption("--cookies", it.absolutePath)
+            try {
+                YoutubeDL.getInstance().execute(buildReq(ytFallback = false), processId)
+            } catch (firstErr: Exception) {
+                val msg = firstErr.message.orEmpty().lowercase()
+                if (msg.contains("canceled") || msg.contains("cancelled") || msg.contains("destroyed")) {
+                    throw firstErr
+                }
+                if (isYouTubeUrl(cleanUrl)) {
+                    YoutubeDL.getInstance().execute(buildReq(ytFallback = true), processId)
+                } else {
+                    throw firstErr
                 }
             }
-            YoutubeDL.getInstance().execute(req)
 
-            val subFile = workDir.listFiles()
-                ?.firstOrNull { it.isFile && (it.extension.equals("srt", true) || it.extension.equals("vtt", true)) }
-                ?: throw IllegalStateException("No subtitles or auto-captions found for this video")
+            val subFiles = workDir.listFiles()
+                ?.filter { it.isFile && (it.extension.equals("srt", true) || it.extension.equals("vtt", true)) }
+                .orEmpty()
+
+            if (subFiles.isEmpty()) {
+                throw IllegalStateException("No subtitles or auto-captions found for this video")
+            }
+
+            // Pick the file matching the user's preferred language first
+            val preferredPrefix = when (langPreference.trim().lowercase()) {
+                "ar" -> listOf(".ar.", ".ar-orig.")
+                "en" -> listOf(".en.", ".en-orig.")
+                else -> listOf(".ar.", ".ar-orig.", ".en.", ".en-orig.")
+            }
+            val subFile = preferredPrefix.firstNotNullOfOrNull { marker ->
+                subFiles.firstOrNull { it.name.contains(marker, ignoreCase = true) }
+            } ?: subFiles.first()
+
+            val extractedTitle = runCatching {
+                val infoJson = workDir.listFiles()?.firstOrNull { it.name.endsWith(".info.json") }
+                infoJson?.readText(Charsets.UTF_8)?.let { txt ->
+                    json.parseToJsonElement(txt).jsonObject["title"]?.jsonPrimitive?.contentOrNull?.trim()
+                }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Transcript"
 
             val raw = subFile.readText(Charsets.UTF_8)
             val clean = cleanSubtitlesToProse(raw)
             val detectedLang = subFile.nameWithoutExtension.substringAfterLast('.', langPreference)
 
             TranscriptResult(
-                title = info.title,
+                title = extractedTitle,
                 language = detectedLang,
                 cleanText = clean,
                 rawSrt = raw
@@ -761,6 +817,35 @@ class YtDlpService(
             workDir.deleteRecursively()
         }
     }
+
+    /**
+     * Upgrades YouTube cover URLs to crisp maxresdefault.jpg / sddefault.jpg when available instead of WebP.
+     */
+    suspend fun upgradeCoverUrlIfYouTube(rawCoverUrl: String, videoId: String, sourceUrl: String): String =
+        withContext(Dispatchers.IO) {
+            if (isYouTubeUrl(sourceUrl) && videoId.length in 8..16) {
+                val candidates = listOf(
+                    "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg",
+                    "https://i.ytimg.com/vi/$videoId/sddefault.jpg",
+                    "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                )
+                for (cand in candidates) {
+                    val ok = runCatching {
+                        val conn = (URL(cand).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "HEAD"
+                            connectTimeout = 5_000
+                            readTimeout = 5_000
+                        }
+                        val code = conn.responseCode
+                        val len = conn.contentLengthLong
+                        conn.disconnect()
+                        code == 200 && (len <= 0L || len > 5_000L)
+                    }.getOrDefault(false)
+                    if (ok) return@withContext cand
+                }
+            }
+            rawCoverUrl
+        }
 
     suspend fun downloadCoverImage(imageUrl: String, title: String): SavedPublicFile =
         withContext(Dispatchers.IO) {
@@ -774,7 +859,7 @@ class YtDlpService(
                 val conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15_000
                     readTimeout = 20_000
-                    setRequestProperty("User-Agent", "Nazzel-Mobile/2.0")
+                    setRequestProperty("User-Agent", "Nazzel-Mobile/4.3")
                 }
                 conn.inputStream.use { input ->
                     tmp.outputStream().use { output -> input.copyTo(output) }

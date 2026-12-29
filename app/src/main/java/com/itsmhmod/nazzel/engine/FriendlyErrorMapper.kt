@@ -147,13 +147,79 @@ object FriendlyErrorMapper {
             )
         }
 
-        // 8. Generic fallback with clean message
+        // 8. Studio-specific friendly errors
+        if (lower.contains("no subtitles") || lower.contains("auto-captions")) {
+            return FriendlyError(
+                title = if (ar) "لا توجد ترجمة متاحة" else "No Subtitles Found",
+                message = if (ar) {
+                    "هذا الفيديو لا يحتوي على ترجمة أو نص تلقائي باللغة المختارة. جرّب اختيار «تلقائي (عربي + إنجليزي)»."
+                } else {
+                    "This video has no subtitles or auto-captions in the selected language. Try 'Auto (AR + EN)'."
+                },
+                actionType = ErrorActionType.NONE,
+                technicalDetails = clean
+            )
+        }
+
+        if (lower.contains("invalid trim") || lower.contains("end time must be")) {
+            return FriendlyError(
+                title = if (ar) "وقت القص غير صحيح" else "Invalid Trim Range",
+                message = if (ar) {
+                    "تأكد من كتابة الوقت بشكل صحيح (مثال 00:10 إلى 01:30) وأن وقت النهاية أكبر من البداية."
+                } else {
+                    "Enter valid times (e.g. 00:10 to 01:30) and make sure End is greater than Start."
+                },
+                actionType = ErrorActionType.NONE,
+                technicalDetails = clean
+            )
+        }
+
+        if (lower.contains("video operation on audio")) {
+            return FriendlyError(
+                title = if (ar) "هذا الملف صوتي فقط" else "Audio-Only File",
+                message = if (ar) {
+                    "الملف المختار صوتي بدون صورة، ولا يمكن تطبيق عمليات الفيديو عليه. اختر عملية صوت مثل MP3 أو التسريع."
+                } else {
+                    "The selected file is audio-only. Pick an audio operation like MP3 or Speed instead."
+                },
+                actionType = ErrorActionType.NONE,
+                technicalDetails = clean
+            )
+        }
+
+        if (lower.contains("already smaller than target")) {
+            return FriendlyError(
+                title = if (ar) "الملف أصغر بالفعل من الحجم المطلوب" else "File Already Smaller Than Target",
+                message = if (ar) {
+                    "حجم الفيديو الأصلي أقل من الحجم الذي طلبته، لذلك لا يحتاج إلى ضغط. اختر حجمًا أصغر أو استخدم الملف مباشرة."
+                } else {
+                    "This file is already smaller than your target size. Pick a smaller target MB or share it as-is."
+                },
+                actionType = ErrorActionType.NONE,
+                technicalDetails = clean
+            )
+        }
+
+        if (lower.contains("cannot read selected file")) {
+            return FriendlyError(
+                title = if (ar) "تعذر قراءة الملف" else "Cannot Read File",
+                message = if (ar) {
+                    "تأكد أن الملف ما زال موجودًا على جهازك ولم يتم نقله أو حذفه، ثم اختره مرة أخرى."
+                } else {
+                    "Make sure the file is still on your device and try picking it again."
+                },
+                actionType = ErrorActionType.NONE,
+                technicalDetails = clean
+            )
+        }
+
+        // 9. Generic fallback with clean message
         return FriendlyError(
-            title = if (ar) "تعذر إكمال التحميل" else "Could Not Complete Download",
+            title = if (ar) "تعذر إكمال العملية" else "Could Not Complete",
             message = if (ar) {
-                "حدثت مشكلة مؤقتة أثناء التحميل. اضغط إعادة المحاولة، ولو استمرت جرّب جودة أخرى."
+                "حدثت مشكلة مؤقتة. اضغط إعادة المحاولة أو جرّب إعدادًا آخر."
             } else {
-                "A temporary error occurred during download. Tap Retry, or try a different quality."
+                "A temporary issue occurred. Tap Retry or try a different option."
             },
             actionType = ErrorActionType.RETRY,
             technicalDetails = clean

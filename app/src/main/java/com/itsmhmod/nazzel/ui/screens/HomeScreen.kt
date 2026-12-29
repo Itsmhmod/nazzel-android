@@ -994,7 +994,7 @@ private fun SingleMediaResultCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                if (isAr) "خيارات متقدمة (SponsorBlock، الترجمة، الفصول)" else "Advanced options (SponsorBlock, Subtitles, Chapters)",
+                if (isAr) "خيارات إضافية (تخطي الإعلانات، الترجمة، الفصول)" else "Advanced options (SponsorBlock, Subtitles, Chapters)",
                 color = colors.muted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
@@ -1010,7 +1010,7 @@ private fun SingleMediaResultCard(
         AnimatedVisibility(visible = showAdvanced) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (isAr) "قص جزء محدد أونلاين (اختياري — يحمّل الجزء المحدد فقط)" else "Online Clip Trim (optional — downloads only this segment)",
+                    if (isAr) "تحميل جزء معين من الفيديو (اختياري)" else "Online Clip Trim (optional — downloads only this segment)",
                     color = colors.accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold

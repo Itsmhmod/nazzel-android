@@ -64,6 +64,7 @@ data class AppUpdateUiState(
 
 data class StudioUiState(
     val busy: Boolean = false,
+    val busyToolId: String? = null,
     val progress: Float = -1f,
     val statusText: String = "",
     val error: String? = null,
@@ -72,6 +73,7 @@ data class StudioUiState(
     // Tool 1: Converter
     val converterUri: Uri? = null,
     val converterFileName: String = "",
+    val converterMeta: com.itsmhmod.nazzel.data.QuickMediaMeta? = null,
     val converterOperation: StudioOperation = StudioOperation.TARGET_SIZE,
     val targetMbInput: String = "16",
     val trimStartInput: String = "",
@@ -79,6 +81,7 @@ data class StudioUiState(
     // Tool 2: Merger
     val mergeUris: List<Uri> = emptyList(),
     val mergeNames: List<String> = emptyList(),
+    val mergeMetas: List<com.itsmhmod.nazzel.data.QuickMediaMeta> = emptyList(),
     // Tool 3: Playlist Calculator
     val calcUrl: String = "",
     val calcFrom: String = "",
@@ -93,7 +96,8 @@ data class StudioUiState(
     val coverUrlInput: String = "",
     val coverTitle: String = "",
     val coverImageUrl: String? = null,
-    // Tool 6: FFprobe
+    // Tool 6: File Inspector
+    val probeUri: Uri? = null,
     val probeResult: FfprobeResult? = null
 )
 
@@ -606,22 +610,51 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // =========================================================================
-    // Media Tools Studio (All 6 Offline & Local Utilities)
+    // Media Tools Studio (All 6 Utilities — Localized, Cancelable, Zero-Copy)
     // =========================================================================
 
+    private fun isArLang(): Boolean = settings.value.language == AppLanguage.ARABIC
+
     fun clearStudioResult() {
-        _studioState.update { it.copy(error = null, progress = -1f, statusText = "", lastSavedFile = null, lastOriginalBytes = 0L) }
+        _studioState.update { st ->
+            if (st.busy) {
+                st.copy(error = null)
+            } else {
+                st.copy(error = null, progress = -1f, statusText = "", lastSavedFile = null, lastOriginalBytes = 0L)
+            }
+        }
     }
 
     fun pickConverterFile(uri: Uri) {
         val name = StorageHelper.queryDisplayName(app, uri) ?: "Selected Media"
-        _studioState.update { it.copy(converterUri = uri, converterFileName = name, error = null, lastSavedFile = null, lastOriginalBytes = 0L) }
+        _studioState.update {
+            it.copy(
+                converterUri = uri,
+                converterFileName = name,
+                converterMeta = null,
+                error = null,
+                lastSavedFile = null,
+                lastOriginalBytes = 0L
+            )
+        }
+        viewModelScope.launch {
+            val meta = app.ffmpegStudioService.quickInspectUri(uri)
+            _studioState.update { st ->
+                if (st.converterUri != uri) return@update st
+                val safeOp = if (!meta.hasVideo && st.converterOperation.requiresVideo) {
+                    StudioOperation.TO_MP3
+                } else {
+                    st.converterOperation
+                }
+                st.copy(converterMeta = meta, converterOperation = safeOp)
+            }
+        }
     }
 
-    fun setConverterOperation(op: StudioOperation) = _studioState.update { it.copy(converterOperation = op) }
+    fun setConverterOperation(op: StudioOperation) = _studioState.update { it.copy(converterOperation = op, error = null) }
     fun setTargetMb(v: String) = _studioState.update { it.copy(targetMbInput = v.filter { c -> c.isDigit() || c == '.' }) }
-    fun setTrimStart(v: String) = _studioState.update { it.copy(trimStartInput = v) }
-    fun setTrimEnd(v: String) = _studioState.update { it.copy(trimEndInput = v) }
+    fun setTrimStart(v: String) = _studioState.update { it.copy(trimStartInput = v, error = null) }
+    fun setTrimEnd(v: String) = _studioState.update { it.copy(trimEndInput = v, error = null) }
 
     private fun hasActiveDownloads(): Boolean =
         tasks.value.any {
@@ -634,19 +667,31 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         studioJob?.cancel()
         studioJob = null
         app.ffmpegStudioService.cancelActiveProcess()
+        app.ytDlpService.cancel("studio_transcript")
         com.itsmhmod.nazzel.service.DownloadForegroundService.stopStudio(app, hasActiveDownloads())
-        val msg = if (settings.value.language == AppLanguage.ARABIC) "تم إلغاء المعالجة" else "Processing canceled"
-        _studioState.update { it.copy(busy = false, progress = -1f, statusText = "", error = null) }
+        val msg = if (isArLang()) "تم إلغاء العملية" else "Operation canceled"
+        _studioState.update { it.copy(busy = false, busyToolId = null, progress = -1f, statusText = "", error = null) }
         showToast(msg)
     }
 
     fun runFfmpegConverter() {
         val st = _studioState.value
         val uri = st.converterUri ?: return
-        val opTitle = if (settings.value.language == AppLanguage.ARABIC) st.converterOperation.titleAr else st.converterOperation.titleEn
+        val ar = isArLang()
+        val opTitle = if (ar) st.converterOperation.titleAr else st.converterOperation.titleEn
         studioJob?.cancel()
         studioJob = viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, progress = -1f, error = null, lastSavedFile = null, lastOriginalBytes = 0L, statusText = "Processing...") }
+            _studioState.update {
+                it.copy(
+                    busy = true,
+                    busyToolId = "CONVERTER",
+                    progress = -1f,
+                    error = null,
+                    lastSavedFile = null,
+                    lastOriginalBytes = 0L,
+                    statusText = if (ar) "جاري تجهيز الملف..." else "Preparing file..."
+                )
+            }
             com.itsmhmod.nazzel.service.DownloadForegroundService.startStudio(app, opTitle, st.converterFileName)
             var lastNotifMs = 0L
             try {
@@ -655,7 +700,8 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     operation = st.converterOperation,
                     targetSizeMb = st.targetMbInput.toDoubleOrNull() ?: 16.0,
                     startTime = st.trimStartInput,
-                    endTime = st.trimEndInput
+                    endTime = st.trimEndInput,
+                    isArabic = ar
                 ) { pct, status ->
                     _studioState.update { it.copy(progress = pct, statusText = status) }
                     val now = System.currentTimeMillis()
@@ -669,7 +715,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     title = res.savedFile.fileName,
                     sourceUrl = "Offline Studio",
                     thumbnail = null,
-                    formatLabel = st.converterOperation.titleEn,
+                    formatLabel = if (ar) st.converterOperation.titleAr else st.converterOperation.titleEn,
                     saved = res.savedFile,
                     isStudio = true
                 )
@@ -677,6 +723,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                 _studioState.update {
                     it.copy(
                         busy = false,
+                        busyToolId = null,
                         progress = 1f,
                         lastSavedFile = res.savedFile,
                         lastOriginalBytes = res.originalSizeBytes,
@@ -686,29 +733,39 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, progress = -1f, error = e.message?.take(260) ?: "Processing failed") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, progress = -1f, error = e.message?.take(260) ?: "Processing failed") }
             } finally {
                 com.itsmhmod.nazzel.service.DownloadForegroundService.stopStudio(app, hasActiveDownloads())
             }
         }
     }
 
-    // Tool 2: Lossless Merger
-    fun pickMergeFiles(uris: List<Uri>) {
-        val names = uris.map { StorageHelper.queryDisplayName(app, it) ?: "Video" }
-        _studioState.update { it.copy(mergeUris = uris, mergeNames = names, error = null, lastSavedFile = null) }
-    }
-
+    // Tool 2: Video Merger
     fun appendMergeFiles(uris: List<Uri>) {
         if (uris.isEmpty()) return
         val newNames = uris.map { StorageHelper.queryDisplayName(app, it) ?: "Video" }
+        val placeholders = newNames.map { com.itsmhmod.nazzel.data.QuickMediaMeta(it, 0L, null) }
+        val startIdx = _studioState.value.mergeUris.size
         _studioState.update {
             it.copy(
                 mergeUris = it.mergeUris + uris,
                 mergeNames = it.mergeNames + newNames,
+                mergeMetas = it.mergeMetas + placeholders,
                 error = null,
                 lastSavedFile = null
             )
+        }
+        viewModelScope.launch {
+            uris.forEachIndexed { offset, uri ->
+                val meta = app.ffmpegStudioService.quickInspectUri(uri)
+                _studioState.update { st ->
+                    val idx = startIdx + offset
+                    if (idx !in st.mergeUris.indices || st.mergeUris[idx] != uri) return@update st
+                    val updated = st.mergeMetas.toMutableList()
+                    if (idx in updated.indices) updated[idx] = meta
+                    st.copy(mergeMetas = updated)
+                }
+            }
         }
     }
 
@@ -717,9 +774,14 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             if (index !in st.mergeUris.indices) return@update st
             st.copy(
                 mergeUris = st.mergeUris.filterIndexed { i, _ -> i != index },
-                mergeNames = st.mergeNames.filterIndexed { i, _ -> i != index }
+                mergeNames = st.mergeNames.filterIndexed { i, _ -> i != index },
+                mergeMetas = st.mergeMetas.filterIndexed { i, _ -> i != index }
             )
         }
+    }
+
+    fun clearMergeFiles() {
+        _studioState.update { it.copy(mergeUris = emptyList(), mergeNames = emptyList(), mergeMetas = emptyList(), error = null, lastSavedFile = null) }
     }
 
     fun moveMergeFile(from: Int, to: Int) {
@@ -727,38 +789,67 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
             if (from !in st.mergeUris.indices || to !in st.mergeUris.indices || from == to) return@update st
             val u = st.mergeUris.toMutableList()
             val n = st.mergeNames.toMutableList()
+            val m = st.mergeMetas.toMutableList()
             u.add(to, u.removeAt(from))
             n.add(to, n.removeAt(from))
-            st.copy(mergeUris = u, mergeNames = n)
+            if (from in m.indices && to in m.indices) m.add(to, m.removeAt(from))
+            st.copy(mergeUris = u, mergeNames = n, mergeMetas = m)
         }
     }
 
     fun runLosslessMerge() {
         val uris = _studioState.value.mergeUris
         if (uris.size < 2) return
-        val title = if (settings.value.language == AppLanguage.ARABIC) "دمج الفيديوهات" else "Merging Videos"
+        val ar = isArLang()
+        val title = if (ar) "دمج الفيديوهات" else "Merging Videos"
         studioJob?.cancel()
         studioJob = viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, error = null, lastSavedFile = null, statusText = "Merging...") }
-            com.itsmhmod.nazzel.service.DownloadForegroundService.startStudio(app, title, "${uris.size} files")
+            _studioState.update {
+                it.copy(
+                    busy = true,
+                    busyToolId = "MERGER",
+                    progress = -1f,
+                    error = null,
+                    lastSavedFile = null,
+                    lastOriginalBytes = 0L,
+                    statusText = if (ar) "جاري تجهيز المقاطع..." else "Preparing clips..."
+                )
+            }
+            com.itsmhmod.nazzel.service.DownloadForegroundService.startStudio(app, title, "${uris.size} clips")
+            var lastNotifMs = 0L
             try {
-                val saved = app.ffmpegStudioService.mergeVideos(uris) { status ->
-                    _studioState.update { it.copy(statusText = status) }
+                val res = app.ffmpegStudioService.mergeVideos(uris, isArabic = ar) { pct, status ->
+                    _studioState.update { it.copy(progress = pct, statusText = status) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastNotifMs >= 600L) {
+                        lastNotifMs = now
+                        val pInt = if (pct >= 0f) (pct * 100f).toInt().coerceIn(0, 100) else -1
+                        com.itsmhmod.nazzel.service.DownloadForegroundService.updateStudioProgress(app, title, status, pInt)
+                    }
                 }
                 app.queueCoordinator.recordSavedFileToHistory(
-                    title = saved.fileName,
+                    title = res.savedFile.fileName,
                     sourceUrl = "Offline Merger",
                     thumbnail = null,
-                    formatLabel = "Merged MP4",
-                    saved = saved,
+                    formatLabel = if (ar) "فيديو مدمج" else "Merged MP4",
+                    saved = res.savedFile,
                     isStudio = true
                 )
-                com.itsmhmod.nazzel.service.DownloadForegroundService.notifyCompleted(app, saved.fileName, saved.displayPath)
-                _studioState.update { it.copy(busy = false, lastSavedFile = saved, statusText = saved.displayPath) }
+                com.itsmhmod.nazzel.service.DownloadForegroundService.notifyCompleted(app, res.savedFile.fileName, res.savedFile.displayPath)
+                _studioState.update {
+                    it.copy(
+                        busy = false,
+                        busyToolId = null,
+                        progress = 1f,
+                        lastSavedFile = res.savedFile,
+                        lastOriginalBytes = 0L,
+                        statusText = res.savedFile.displayPath
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, error = e.message?.take(260) ?: "Merge failed") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, progress = -1f, error = e.message?.take(260) ?: "Merge failed") }
             } finally {
                 com.itsmhmod.nazzel.service.DownloadForegroundService.stopStudio(app, hasActiveDownloads())
             }
@@ -766,16 +857,35 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // Tool 3: Playlist Calculator
-    fun updateCalcUrl(v: String) = _studioState.update { it.copy(calcUrl = v) }
+    fun updateCalcUrl(v: String) = _studioState.update { it.copy(calcUrl = v, calcResult = null, error = null) }
     fun updateCalcFrom(v: String) = _studioState.update { it.copy(calcFrom = v.filter { c -> c.isDigit() }) }
     fun updateCalcTo(v: String) = _studioState.update { it.copy(calcTo = v.filter { c -> c.isDigit() }) }
     fun updateCalcDaily(v: String) = _studioState.update { it.copy(calcDailyMinutes = v.filter { c -> c.isDigit() }) }
 
+    fun openPlaylistInDownloader(url: String) {
+        val clean = url.trim()
+        if (clean.isBlank()) return
+        updateUrlInput(clean)
+        _selectedTab.value = 0
+        analyzeCurrentUrl()
+    }
+
     fun runPlaylistCalculator() {
         val st = _studioState.value
         if (st.calcUrl.isBlank()) return
-        viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, error = null, calcResult = null, statusText = "Calculating playlist...") }
+        val ar = isArLang()
+        studioJob?.cancel()
+        studioJob = viewModelScope.launch {
+            _studioState.update {
+                it.copy(
+                    busy = true,
+                    busyToolId = "PLAYLIST_CALC",
+                    progress = -1f,
+                    error = null,
+                    calcResult = null,
+                    statusText = if (ar) "جاري قراءة القائمة وحساب الوقت..." else "Reading playlist & calculating..."
+                )
+            }
             try {
                 val res = app.ytDlpService.calculatePlaylist(
                     url = st.calcUrl,
@@ -784,33 +894,54 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     dailyMinutes = st.calcDailyMinutes.toIntOrNull(),
                     cookiesContent = settings.value.cookiesContent
                 )
-                _studioState.update { it.copy(busy = false, calcResult = res, statusText = "") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, calcResult = res, statusText = "") }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, error = e.message?.take(220) ?: "Calculation failed") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, error = e.message?.take(220) ?: "Calculation failed") }
             }
         }
     }
 
     // Tool 4: Transcript Extractor
-    fun updateTranscriptUrl(v: String) = _studioState.update { it.copy(transcriptUrl = v) }
+    fun updateTranscriptUrl(v: String) = _studioState.update { it.copy(transcriptUrl = v, transcriptResult = null, error = null) }
     fun updateTranscriptLang(v: String) = _studioState.update { it.copy(transcriptLang = v) }
 
     fun runTranscriptExtractor() {
         val url = _studioState.value.transcriptUrl.trim()
         if (url.isBlank()) return
-        viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, error = null, transcriptResult = null, statusText = "Extracting subtitles...") }
+        val ar = isArLang()
+        studioJob?.cancel()
+        studioJob = viewModelScope.launch {
+            _studioState.update {
+                it.copy(
+                    busy = true,
+                    busyToolId = "TRANSCRIPT",
+                    progress = -1f,
+                    error = null,
+                    transcriptResult = null,
+                    statusText = if (ar) "جاري استخراج النص والترجمة..." else "Extracting transcript..."
+                )
+            }
             try {
-                val res = app.ytDlpService.extractTranscript(url, _studioState.value.transcriptLang, settings.value.cookiesContent)
-                _studioState.update { it.copy(busy = false, transcriptResult = res, statusText = "") }
+                val res = app.ytDlpService.extractTranscript(
+                    url = url,
+                    langPreference = _studioState.value.transcriptLang,
+                    cookiesContent = settings.value.cookiesContent,
+                    processId = "studio_transcript"
+                )
+                _studioState.update { it.copy(busy = false, busyToolId = null, transcriptResult = res, statusText = "") }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, error = e.message?.take(220) ?: "Transcript extraction failed") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, error = e.message?.take(220) ?: "Transcript extraction failed") }
             }
         }
     }
 
     fun saveTranscriptFile(asSrt: Boolean) {
         val res = _studioState.value.transcriptResult ?: return
+        val ar = isArLang()
         viewModelScope.launch {
             try {
                 val ext = if (asSrt) "srt" else "txt"
@@ -820,28 +951,53 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
                     content,
                     "${StorageHelper.sanitizeFileName(res.title, "transcript")}.$ext"
                 )
-                _studioState.update { it.copy(lastSavedFile = saved) }
-                showToast("Saved: ${saved.displayPath}")
+                app.queueCoordinator.recordSavedFileToHistory(
+                    title = saved.fileName,
+                    sourceUrl = _studioState.value.transcriptUrl,
+                    thumbnail = null,
+                    formatLabel = ext.uppercase(),
+                    saved = saved,
+                    isStudio = true
+                )
+                _studioState.update { it.copy(lastSavedFile = saved, lastOriginalBytes = 0L) }
+                showToast(if (ar) "تم الحفظ في ${saved.displayPath}" else "Saved to ${saved.displayPath}")
             } catch (e: Exception) {
-                showToast(e.message ?: "Save failed")
+                showToast(e.message ?: if (ar) "تعذر حفظ الملف" else "Save failed")
             }
         }
     }
 
     // Tool 5: HD Cover Grabber
-    fun updateCoverUrlInput(v: String) = _studioState.update { it.copy(coverUrlInput = v) }
+    fun updateCoverUrlInput(v: String) = _studioState.update {
+        it.copy(coverUrlInput = v, coverImageUrl = null, coverTitle = "", lastSavedFile = null, error = null)
+    }
 
     fun fetchHdCover() {
         val url = _studioState.value.coverUrlInput.trim()
         if (url.isBlank()) return
-        viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, error = null, coverImageUrl = null, lastSavedFile = null) }
+        val ar = isArLang()
+        studioJob?.cancel()
+        studioJob = viewModelScope.launch {
+            _studioState.update {
+                it.copy(
+                    busy = true,
+                    busyToolId = "COVER",
+                    progress = -1f,
+                    error = null,
+                    coverImageUrl = null,
+                    lastSavedFile = null,
+                    statusText = if (ar) "جاري جلب أعلى دقة للغلاف..." else "Fetching HD cover..."
+                )
+            }
             try {
                 val info = app.ytDlpService.analyzeUrl(url, settings.value.cookiesContent)
-                val thumb = info.thumbnail ?: throw IllegalStateException("No cover thumbnail found")
-                _studioState.update { it.copy(busy = false, coverTitle = info.title, coverImageUrl = thumb) }
+                val rawThumb = info.thumbnail ?: throw IllegalStateException("No cover thumbnail found")
+                val bestThumb = app.ytDlpService.upgradeCoverUrlIfYouTube(rawThumb, info.id, url)
+                _studioState.update { it.copy(busy = false, busyToolId = null, coverTitle = info.title, coverImageUrl = bestThumb, statusText = "") }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, error = e.message?.take(220) ?: "Failed to fetch cover") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, error = e.message?.take(220) ?: "Failed to fetch cover") }
             }
         }
     }
@@ -849,36 +1005,67 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     fun saveHdCover() {
         val imgUrl = _studioState.value.coverImageUrl ?: return
         val title = _studioState.value.coverTitle
-        viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, error = null) }
+        val ar = isArLang()
+        studioJob?.cancel()
+        studioJob = viewModelScope.launch {
+            _studioState.update {
+                it.copy(
+                    busy = true,
+                    busyToolId = "COVER",
+                    error = null,
+                    statusText = if (ar) "جاري حفظ الصورة في المعرض..." else "Saving cover to gallery..."
+                )
+            }
             try {
                 val saved = app.ytDlpService.downloadCoverImage(imgUrl, title)
                 app.queueCoordinator.recordSavedFileToHistory(
                     title = saved.fileName,
                     sourceUrl = _studioState.value.coverUrlInput,
                     thumbnail = imgUrl,
-                    formatLabel = "HD Cover",
+                    formatLabel = if (ar) "صورة غلاف HD" else "HD Cover",
                     saved = saved,
                     isStudio = true
                 )
-                _studioState.update { it.copy(busy = false, lastSavedFile = saved) }
-                showToast("Saved to ${saved.displayPath}")
+                _studioState.update { it.copy(busy = false, busyToolId = null, lastSavedFile = saved, lastOriginalBytes = 0L, statusText = "") }
+                showToast(if (ar) "تم الحفظ في المعرض ✓" else "Saved to Gallery ✓")
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, error = e.message ?: "Cover save failed") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, error = e.message ?: "Cover save failed") }
             }
         }
     }
 
-    // Tool 6: FFprobe Media Inspector
+    // Tool 6: Instant File Inspector (Zero-Copy)
     fun runFfprobeOnUri(uri: Uri) {
-        viewModelScope.launch {
-            _studioState.update { it.copy(busy = true, error = null, probeResult = null, statusText = "Probing file...") }
+        val ar = isArLang()
+        studioJob?.cancel()
+        studioJob = viewModelScope.launch {
+            _studioState.update {
+                it.copy(
+                    busy = true,
+                    busyToolId = "FFPROBE",
+                    progress = -1f,
+                    error = null,
+                    probeUri = uri,
+                    probeResult = null,
+                    statusText = if (ar) "جاري فحص تفاصيل الملف..." else "Inspecting file..."
+                )
+            }
             try {
                 val res = app.ffmpegStudioService.probeUri(uri)
-                _studioState.update { it.copy(busy = false, probeResult = res, statusText = "") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, probeResult = res, statusText = "") }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _studioState.update { it.copy(busy = false, error = e.message?.take(240) ?: "FFprobe failed") }
+                _studioState.update { it.copy(busy = false, busyToolId = null, error = e.message?.take(240) ?: "Inspect failed") }
             }
         }
+    }
+
+    fun sendProbedFileToWhatsAppConverter() {
+        val uri = _studioState.value.probeUri ?: return
+        pickConverterFile(uri)
+        setConverterOperation(StudioOperation.TO_MP4)
     }
 }
