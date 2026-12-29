@@ -40,7 +40,7 @@ class NazzelApp : Application() {
                 val now = System.currentTimeMillis()
                 val dayMs = 24L * 60L * 60L * 1000L
                 val bundledOld = engineManager.state.value.ytDlpVersion.startsWith("2025.")
-                if (bundledOld || (now - cfg.lastYtDlpAutoUpdateMs) > dayMs) {
+                if ((bundledOld || (now - cfg.lastYtDlpAutoUpdateMs) > dayMs) && !queueCoordinator.hasActiveDownloads()) {
                     engineManager.updateYtDlp(useNightly = cfg.useNightlyChannel)
                     queueCoordinator.updateSettings { it.copy(lastYtDlpAutoUpdateMs = System.currentTimeMillis()) }
                 }

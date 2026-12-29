@@ -314,36 +314,57 @@ fun HomeScreen(
                     }
                 }
 
-                // Calm Tappable Quality & Options Pill
+                // Calm Tappable Quality & Options Pill + .txt Batch Import
+                val txtImportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) viewModel.importUrlsFromTxtUri(uri)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        modifier = Modifier.bounceClick { showOptionsSheet = true },
-                        shape = RoundedCornerShape(999.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.border)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            modifier = Modifier.bounceClick { showOptionsSheet = true },
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.border)
                         ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "${if (isAr) home.selectedQuality.labelAr else home.selectedQuality.labelEn} ▾",
+                                    color = colors.text2,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier.bounceClick { txtImportLauncher.launch(arrayOf("text/plain")) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.border)
+                        ) {
                             Text(
-                                text = "${if (isAr) home.selectedQuality.labelAr else home.selectedQuality.labelEn} ▾",
-                                color = colors.text2,
+                                text = if (isAr) "+ ملف روابط" else "+ .txt",
+                                color = colors.muted,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
 
                     val activeFlags = listOfNotNull(
                         if (home.preferH264Compat && !home.selectedQuality.isAudio) "H.264" else null,
-                        if (home.sponsorBlock) "SponsorBlock" else null,
+                        if (home.sponsorBlock) (if (isAr) "تخطي" else "Skip") else null,
                         if (home.embedSubtitles) (if (isAr) "ترجمة" else "Subs") else null
                     )
                     if (activeFlags.isNotEmpty()) {
@@ -354,6 +375,60 @@ fun HomeScreen(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
+                        }
+                    }
+                }
+
+                // Duplicate Download Guard Banner
+                val duplicateItem = remember(home.urlInput, history) {
+                    viewModel.findDuplicateHistoryItem(home.urlInput)
+                }
+                AnimatedVisibility(
+                    visible = duplicateItem != null && home.batchUrls.size < 2,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    duplicateItem?.let { dup ->
+                        Surface(
+                            color = colors.warningSoft,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.warning.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        if (isAr) "تم تحميل هذا الرابط سابقًا" else "Already downloaded previously",
+                                        color = colors.warning,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        dup.title,
+                                        color = colors.text2,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val ok = dup.uriString?.let { StorageHelper.openMediaUri(context, it, dup.mimeType) } ?: false
+                                        if (!ok) {
+                                            viewModel.showToast(
+                                                if (isAr) "الملف لم يعد موجودًا على جهازك" else "File is no longer on your device"
+                                            )
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(strings.openFile, color = colors.warning, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
                 }

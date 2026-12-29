@@ -80,9 +80,9 @@ fun SettingsScreen(
             SectionLabel(if (isAr) "المظهر واللغة" else "APPEARANCE & LANGUAGE")
             Spacer(Modifier.height(6.dp))
             NazzelCard(elevated = true) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeOptionCard(
-                        name = "Obsidian",
+                        name = strings.themeObsidian,
                         bgPreview = Color(0xFF070709),
                         surfacePreview = Color(0xFF1A1A20),
                         accentPreview = Color(0xFF38BDF8),
@@ -91,7 +91,7 @@ fun SettingsScreen(
                         onClick = { viewModel.setTheme(AppTheme.OBSIDIAN) }
                     )
                     ThemeOptionCard(
-                        name = "Midnight",
+                        name = strings.themeMidnight,
                         bgPreview = Color(0xFF090E1A),
                         surfacePreview = Color(0xFF19253D),
                         accentPreview = Color(0xFF38BDF8),
@@ -99,14 +99,25 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.setTheme(AppTheme.MIDNIGHT) }
                     )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeOptionCard(
-                        name = "Snow",
+                        name = strings.themeSnow,
                         bgPreview = Color(0xFFF2F2F7),
                         surfacePreview = Color(0xFFFFFFFF),
                         accentPreview = Color(0xFF0284C7),
                         selected = settings.theme == AppTheme.SNOW,
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.setTheme(AppTheme.SNOW) }
+                    )
+                    ThemeOptionCard(
+                        name = strings.themeDynamic,
+                        bgPreview = Color(0xFF1F1A24),
+                        surfacePreview = Color(0xFF31283B),
+                        accentPreview = Color(0xFFD0BCFF),
+                        selected = settings.theme == AppTheme.DYNAMIC,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.setTheme(AppTheme.DYNAMIC) }
                     )
                 }
 
@@ -151,6 +162,11 @@ fun SettingsScreen(
                     label = if (isAr) "توفير الباقة (720p تلقائيًا على بيانات الهاتف)" else "Data Saver (auto 720p on mobile data)",
                     checked = settings.dataSaverOnCellular,
                     onCheckedChange = viewModel::setDataSaverOnCellular
+                )
+                SettingsToggleRow(
+                    label = if (isAr) "التحميل على الواي فاي فقط (يستكمل تلقائيًا عند العودة)" else "Wi-Fi Only Downloads (auto-resumes on Wi-Fi)",
+                    checked = settings.wifiOnlyDownloads,
+                    onCheckedChange = viewModel::setWifiOnlyDownloads
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
@@ -222,11 +238,21 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Storage & Cache Cleanup
+        // 4. Storage, Cache Cleanup & Backup/Restore
         item {
-            SectionLabel(if (isAr) "التخزين" else "STORAGE")
+            SectionLabel(if (isAr) "التخزين والنسخ الاحتياطي" else "STORAGE & BACKUP")
             Spacer(Modifier.height(6.dp))
             var cacheLabel by remember { mutableStateOf(viewModel.getCacheSizeText()) }
+            val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null) viewModel.exportBackupToUri(uri)
+            }
+            val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) viewModel.importBackupFromUri(uri)
+            }
             NazzelCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -253,6 +279,34 @@ fun SettingsScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         Text(if (isAr) "تنظيف" else "Clean", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { exportLauncher.launch("nazzel_backup.json") },
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            if (isAr) "تصدير نسخة احتياطية" else "Export Backup",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            if (isAr) "استعادة نسخة" else "Restore Backup",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                 }
             }

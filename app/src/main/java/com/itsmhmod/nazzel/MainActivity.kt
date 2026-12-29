@@ -105,7 +105,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by viewModel.settings.collectAsState()
-            val isLight = settings.theme == AppTheme.SNOW
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val isLight = settings.theme == AppTheme.SNOW || (settings.theme == AppTheme.DYNAMIC && !systemDark)
             LaunchedEffect(isLight) {
                 val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = isLight
@@ -193,6 +194,7 @@ private fun NazzelAdaptiveShell(viewModel: NazzelViewModel) {
         AppTheme.OBSIDIAN -> Icons.Rounded.DarkMode
         AppTheme.MIDNIGHT -> Icons.Rounded.NightsStay
         AppTheme.SNOW -> Icons.Rounded.LightMode
+        AppTheme.DYNAMIC -> Icons.Rounded.AutoFixHigh
     }
 
     BoxWithConstraints(

@@ -174,6 +174,39 @@ private fun typographyFor(language: AppLanguage): Typography {
 }
 
 @Composable
+private fun resolveDynamicPalette(): NazzelColors {
+    val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+        return if (isSystemDark) MidnightPalette else SnowPalette
+    }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val dyn = if (isSystemDark) {
+        androidx.compose.material3.dynamicDarkColorScheme(ctx)
+    } else {
+        androidx.compose.material3.dynamicLightColorScheme(ctx)
+    }
+    val base = if (isSystemDark) ObsidianPalette else SnowPalette
+    return base.copy(
+        isDark = isSystemDark,
+        bg = dyn.background,
+        railBg = dyn.surface,
+        surface = dyn.surfaceContainer,
+        surface2 = dyn.surfaceContainerHigh,
+        surfaceHover = dyn.surfaceContainerHighest,
+        inputBg = dyn.surfaceContainerLow,
+        border = dyn.outlineVariant.copy(alpha = if (isSystemDark) 0.35f else 0.45f),
+        borderStrong = dyn.outline.copy(alpha = if (isSystemDark) 0.45f else 0.55f),
+        text = dyn.onBackground,
+        text2 = dyn.onSurfaceVariant,
+        muted = dyn.onSurfaceVariant.copy(alpha = 0.78f),
+        ctaBg = dyn.primary,
+        ctaText = dyn.onPrimary,
+        accent = dyn.primary,
+        accentSoft = dyn.primary.copy(alpha = if (isSystemDark) 0.20f else 0.14f)
+    )
+}
+
+@Composable
 fun NazzelTheme(
     appTheme: AppTheme,
     language: AppLanguage,
@@ -183,6 +216,7 @@ fun NazzelTheme(
         AppTheme.OBSIDIAN -> ObsidianPalette
         AppTheme.MIDNIGHT -> MidnightPalette
         AppTheme.SNOW -> SnowPalette
+        AppTheme.DYNAMIC -> resolveDynamicPalette()
     }
 
     val spec = androidx.compose.animation.core.tween<Color>(

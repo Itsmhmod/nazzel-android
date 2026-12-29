@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 enum class AppTheme {
     OBSIDIAN,
     MIDNIGHT,
-    SNOW
+    SNOW,
+    DYNAMIC
 }
 
 @Serializable
@@ -152,10 +153,18 @@ data class AppSettings(
     val embedSubtitles: Boolean = false,
     val splitChapters: Boolean = false,
     val dataSaverOnCellular: Boolean = false,
+    val wifiOnlyDownloads: Boolean = false,
     val numberedPlaylistFolders: Boolean = true,
     val useNightlyChannel: Boolean = true,
     val lastYtDlpAutoUpdateMs: Long = 0L,
     val cookiesContent: String = ""
+)
+
+@Serializable
+data class NazzelBackup(
+    val version: Int = 1,
+    val settings: AppSettings = AppSettings(),
+    val history: List<HistoryItem> = emptyList()
 )
 
 enum class StudioOperation(

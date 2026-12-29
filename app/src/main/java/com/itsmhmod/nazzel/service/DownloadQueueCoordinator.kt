@@ -42,6 +42,53 @@ class DownloadQueueCoordinator(
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val dispatchLock = Any()
 
+    private val _waitingForWifi = MutableStateFlow(false)
+    val waitingForWifi: StateFlow<Boolean> = _waitingForWifi.asStateFlow()
+
+    init {
+        registerWifiMonitor()
+    }
+
+    private fun registerWifiMonitor() {
+        runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+            val req = android.net.NetworkRequest.Builder()
+                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            cm.registerNetworkCallback(req, object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    if (_waitingForWifi.value) {
+                        _waitingForWifi.value = false
+                        dispatchQueuedTasks()
+                    }
+                }
+            })
+        }
+    }
+
+    fun isOnWifi(): Boolean {
+        return runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        }.getOrDefault(true)
+    }
+
+    fun hasActiveDownloads(): Boolean =
+        activeJobs.isNotEmpty() || _tasks.value.any {
+            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.POST_PROCESSING
+        }
+
+    fun restoreBackup(backup: com.itsmhmod.nazzel.data.NazzelBackup) {
+        _settings.value = backup.settings
+        settingsRepo.saveSettings(backup.settings)
+        val mergedHistory = (backup.history + _history.value).distinctBy { it.id }.take(200)
+        _history.value = mergedHistory
+        settingsRepo.saveHistory(mergedHistory)
+    }
+
     companion object {
         /**
          * Resolves a human-readable title when a download was started via Quick Download / Quick Share / Batch
@@ -59,10 +106,18 @@ class DownloadQueueCoordinator(
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        var turnedOffWifiOnly = false
         _settings.update { current ->
             val next = transform(current)
+            if (current.wifiOnlyDownloads && !next.wifiOnlyDownloads) {
+                turnedOffWifiOnly = true
+            }
             settingsRepo.saveSettings(next)
             next
+        }
+        if (turnedOffWifiOnly) {
+            _waitingForWifi.value = false
+            dispatchQueuedTasks()
         }
     }
 
@@ -188,6 +243,19 @@ class DownloadQueueCoordinator(
         synchronized(dispatchLock) {
             val maxParallel = _settings.value.maxConcurrentDownloads.coerceIn(1, 2)
             val isAr = _settings.value.language == AppLanguage.ARABIC
+            val hasQueued = _tasks.value.any { it.status == DownloadStatus.QUEUED && !activeJobs.containsKey(it.id) }
+            if (hasQueued && _settings.value.wifiOnlyDownloads && !isOnWifi()) {
+                _waitingForWifi.value = true
+                _tasks.update { list ->
+                    list.map { t ->
+                        if (t.status == DownloadStatus.QUEUED) {
+                            t.copy(statusLine = if (isAr) "بانتظار الواي فاي..." else "Waiting for Wi-Fi...")
+                        } else t
+                    }
+                }
+                return
+            }
+            _waitingForWifi.value = false
             while (activeJobs.size < maxParallel) {
                 val nextTask = _tasks.value.firstOrNull {
                     it.status == DownloadStatus.QUEUED && !activeJobs.containsKey(it.id)

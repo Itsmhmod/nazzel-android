@@ -79,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -665,11 +666,115 @@ private fun ConverterToolPanel(
             if (studio.converterOperation == StudioOperation.TRIM_ONLY) {
                 if (isAr) "حدد بداية ونهاية الجزء المطلوب قصه" else "Set the start and end time of the clip to cut"
             } else {
-                if (isAr) "قص المدة (اختياري — اتركه فارغًا للملف كاملًا)" else "Trim Range (optional — leave blank for full file)"
+                if (isAr) "قص المدة (اختياري — اسحب الشريط أو اكتب الوقت)" else "Trim Range (optional — drag slider or enter times)"
             },
             color = colors.muted,
             fontSize = 11.sp
         )
+
+        val totalDur = meta?.durationSec?.toFloat()?.takeIf { it > 1.5f }
+        if (studio.converterUri != null && totalDur != null) {
+            val ctx = LocalContext.current
+            var sliderRange by remember(studio.converterUri, totalDur) { mutableStateOf(0f..totalDur) }
+            var previewSec by remember(studio.converterUri) { mutableStateOf(0.0) }
+            var previewBitmap by remember(studio.converterUri) { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+            if (meta.hasVideo) {
+                androidx.compose.runtime.LaunchedEffect(studio.converterUri, previewSec) {
+                    val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val r = android.media.MediaMetadataRetriever()
+                        try {
+                            r.setDataSource(ctx, studio.converterUri)
+                            r.getFrameAtTime(
+                                (previewSec * 1_000_000.0).toLong(),
+                                android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                            )
+                        } catch (_: Exception) {
+                            null
+                        } finally {
+                            runCatching { r.release() }
+                        }
+                    }
+                    if (bmp != null) previewBitmap = bmp
+                }
+
+                previewBitmap?.let { bmp ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black)
+                    ) {
+                        androidx.compose.foundation.Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        ) {
+                            LtrBox {
+                                Text(
+                                    "${StorageHelper.formatDuration(sliderRange.start.toDouble())} → ${StorageHelper.formatDuration(sliderRange.endInclusive.toDouble())}",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            LtrBox(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    androidx.compose.material3.RangeSlider(
+                        value = sliderRange,
+                        onValueChange = { newRange ->
+                            val clampedEnd = newRange.endInclusive.coerceAtLeast((newRange.start + 1f).coerceAtMost(totalDur))
+                            sliderRange = newRange.start..clampedEnd
+                            val isFull = sliderRange.start <= 0.5f && sliderRange.endInclusive >= (totalDur - 0.5f)
+                            if (isFull) {
+                                viewModel.setTrimStart("")
+                                viewModel.setTrimEnd("")
+                            } else {
+                                viewModel.setTrimStart(StorageHelper.formatDuration(sliderRange.start.toDouble()))
+                                viewModel.setTrimEnd(StorageHelper.formatDuration(sliderRange.endInclusive.toDouble()))
+                            }
+                        },
+                        onValueChangeFinished = {
+                            previewSec = sliderRange.start.toDouble()
+                        },
+                        valueRange = 0f..totalDur,
+                        colors = androidx.compose.material3.SliderDefaults.colors(
+                            thumbColor = colors.accent,
+                            activeTrackColor = colors.accent,
+                            inactiveTrackColor = colors.borderStrong
+                        )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(StorageHelper.formatDuration(sliderRange.start.toDouble()), color = colors.muted, fontSize = 10.sp)
+                        val clipLen = (sliderRange.endInclusive - sliderRange.start).coerceAtLeast(0f).toDouble()
+                        Text(
+                            if (isAr) "المدة المختارة: ${StorageHelper.formatDuration(clipLen)}" else "Clip: ${StorageHelper.formatDuration(clipLen)}",
+                            color = colors.accent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(StorageHelper.formatDuration(sliderRange.endInclusive.toDouble()), color = colors.muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+
         LtrBox(modifier = Modifier.fillMaxWidth()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

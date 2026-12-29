@@ -533,6 +533,8 @@ class YtDlpService(
                         addOption("--add-metadata")
                         if (audioExt == "mp3" || audioExt == "m4a" || audioExt == "flac") {
                             addOption("--embed-thumbnail")
+                            addOption("--convert-thumbnails", "jpg")
+                            addOption("--ppa", "ThumbnailsConvertor+ffmpeg_o:-c:v mjpeg -vf crop='min(iw,ih)':'min(iw,ih)'")
                         }
                     } else {
                         val selector = buildVideoFormatSelector(

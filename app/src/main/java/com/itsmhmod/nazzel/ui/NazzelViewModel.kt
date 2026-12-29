@@ -110,6 +110,7 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     val settings: StateFlow<AppSettings> = app.queueCoordinator.settings
     val tasks: StateFlow<List<DownloadTask>> = app.queueCoordinator.tasks
     val history: StateFlow<List<HistoryItem>> = app.queueCoordinator.history
+    val waitingForWifi: StateFlow<Boolean> = app.queueCoordinator.waitingForWifi
 
     private val _selectedTab = MutableStateFlow(0)
     val selectedTab: StateFlow<Int> = _selectedTab.asStateFlow()
@@ -545,7 +546,8 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
         val next = when (settings.value.theme) {
             AppTheme.OBSIDIAN -> AppTheme.MIDNIGHT
             AppTheme.MIDNIGHT -> AppTheme.SNOW
-            AppTheme.SNOW -> AppTheme.OBSIDIAN
+            AppTheme.SNOW -> if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) AppTheme.DYNAMIC else AppTheme.OBSIDIAN
+            AppTheme.DYNAMIC -> AppTheme.OBSIDIAN
         }
         setTheme(next)
     }
@@ -565,6 +567,9 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     fun setDataSaverOnCellular(v: Boolean) {
         app.queueCoordinator.updateSettings { it.copy(dataSaverOnCellular = v) }
     }
+    fun setWifiOnlyDownloads(v: Boolean) {
+        app.queueCoordinator.updateSettings { it.copy(wifiOnlyDownloads = v) }
+    }
     fun setMaxConcurrentDownloads(count: Int) {
         app.queueCoordinator.updateSettings { it.copy(maxConcurrentDownloads = count.coerceIn(1, 2)) }
     }
@@ -576,7 +581,85 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun saveCookies(cookies: String) {
         app.queueCoordinator.updateSettings { it.copy(cookiesContent = cookies.trim()) }
-        showToast("Cookies saved")
+        showToast(if (isArLang()) "تم الحفظ ✓" else "Saved ✓")
+    }
+
+    private fun extractComparableUrlKey(url: String): String {
+        val clean = url.trim().lowercase().removeSuffix("/")
+        val ytWatch = Regex("[?&]v=([a-z0-9_-]{8,16})").find(clean)?.groupValues?.getOrNull(1)
+        if (ytWatch != null) return "yt:$ytWatch"
+        val ytShort = Regex("(?:youtu\\.be/|/shorts/)([a-z0-9_-]{8,16})").find(clean)?.groupValues?.getOrNull(1)
+        if (ytShort != null) return "yt:$ytShort"
+        return clean.substringBefore('?')
+    }
+
+    fun findDuplicateHistoryItem(rawUrl: String): HistoryItem? {
+        val trimmed = rawUrl.trim()
+        if (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true)) return null
+        val targetKey = extractComparableUrlKey(trimmed)
+        return history.value.firstOrNull { item ->
+            item.sourceUrl.startsWith("http", true) && extractComparableUrlKey(item.sourceUrl) == targetKey
+        }
+    }
+
+    fun importUrlsFromTxtUri(uri: Uri) {
+        viewModelScope.launch {
+            val ar = isArLang()
+            try {
+                val urls = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                        reader.lineSequence()
+                            .map { it.trim() }
+                            .filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+                            .distinct()
+                            .take(100)
+                            .toList()
+                    }.orEmpty()
+                }
+                if (urls.isEmpty()) {
+                    showToast(if (ar) "لم يتم العثور على روابط في الملف" else "No valid links found in file")
+                } else {
+                    updateUrlInput(urls.joinToString("\n"))
+                    showToast(if (ar) "تم استيراد ${urls.size} رابط ✓" else "Imported ${urls.size} link(s) ✓")
+                }
+            } catch (e: Exception) {
+                showToast(if (ar) "تعذر قراءة الملف" else "Could not read file")
+            }
+        }
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val ar = isArLang()
+            try {
+                val payload = app.settingsRepository.exportBackupJson(settings.value, history.value)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Cannot open output stream")
+                }
+                showToast(if (ar) "تم تصدير النسخة الاحتياطية ✓" else "Backup exported ✓")
+            } catch (e: Exception) {
+                showToast(if (ar) "تعذر تصدير النسخة الاحتياطية" else "Backup export failed")
+            }
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val ar = isArLang()
+            try {
+                val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("Cannot read backup file")
+                }
+                val backup = app.settingsRepository.importBackupJson(raw)
+                app.queueCoordinator.restoreBackup(backup)
+                showToast(if (ar) "تم استعادة الإعدادات و${backup.history.size} عنصر من السجل ✓" else "Restored settings & ${backup.history.size} history item(s) ✓")
+            } catch (e: Exception) {
+                showToast(if (ar) "ملف النسخة الاحتياطية غير صالح" else "Invalid backup file")
+            }
+        }
     }
 
     fun checkForAppUpdate() {
@@ -596,6 +679,10 @@ class NazzelViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateYtDlpEngine() {
+        if (hasActiveDownloads()) {
+            showToast(if (isArLang()) "انتظر انتهاء التحميلات الحالية قبل التحديث" else "Wait for active downloads to finish first")
+            return
+        }
         viewModelScope.launch {
             val msg = app.engineManager.updateYtDlp(useNightly = settings.value.useNightlyChannel)
             app.queueCoordinator.updateSettings { it.copy(lastYtDlpAutoUpdateMs = System.currentTimeMillis()) }

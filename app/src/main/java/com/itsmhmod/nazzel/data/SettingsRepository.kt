@@ -30,6 +30,19 @@ class SettingsRepository(context: Context) {
         prefs.edit().putString(KEY_HISTORY, json.encodeToString(capped)).apply()
     }
 
+    fun exportBackupJson(settings: AppSettings, history: List<HistoryItem>): String {
+        val pretty = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            prettyPrint = true
+        }
+        return pretty.encodeToString(NazzelBackup(version = 1, settings = settings, history = history.take(200)))
+    }
+
+    fun importBackupJson(raw: String): NazzelBackup {
+        return json.decodeFromString<NazzelBackup>(raw)
+    }
+
     companion object {
         private const val KEY_SETTINGS = "app_settings_v1"
         private const val KEY_HISTORY = "download_history_v1"

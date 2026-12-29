@@ -85,14 +85,26 @@ fun QueueScreen(
     val tasks by viewModel.tasks.collectAsState()
     val history by viewModel.history.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val waitingForWifi by viewModel.waitingForWifi.collectAsState()
     val isAr = settings.language == AppLanguage.ARABIC
 
     var sectionTab by rememberSaveable { mutableIntStateOf(if (tasks.isNotEmpty()) 0 else 1) }
     var libraryQuery by remember { mutableStateOf("") }
+    var libraryFilter by rememberSaveable { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Audio, 3=Studio
 
-    val filteredHistory = remember(history, libraryQuery) {
-        if (libraryQuery.isBlank()) history
-        else history.filter { it.title.contains(libraryQuery, ignoreCase = true) || it.formatLabel.contains(libraryQuery, ignoreCase = true) }
+    val filteredHistory = remember(history, libraryQuery, libraryFilter) {
+        history.filter { item ->
+            val matchesFilter = when (libraryFilter) {
+                1 -> item.mimeType.startsWith("video/") && !item.isStudioOutput
+                2 -> item.mimeType.startsWith("audio/")
+                3 -> item.isStudioOutput
+                else -> true
+            }
+            val matchesQuery = libraryQuery.isBlank() ||
+                item.title.contains(libraryQuery, ignoreCase = true) ||
+                item.formatLabel.contains(libraryQuery, ignoreCase = true)
+            matchesFilter && matchesQuery
+        }
     }
 
     LazyColumn(
@@ -120,6 +132,26 @@ fun QueueScreen(
         }
 
         if (sectionTab == 0) {
+            if (waitingForWifi) {
+                item(key = "wifi_wait_banner") {
+                    Surface(
+                        color = colors.warningSoft,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.warning.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (isAr) "التحميل متوقف مؤقتًا بانتظار الواي فاي — سيستكمل تلقائيًا فور الاتصال"
+                            else "Paused waiting for Wi-Fi — downloads will auto-resume when connected",
+                            color = colors.warning,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
+
             if (tasks.any { it.status == DownloadStatus.COMPLETED || it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED }) {
                 item(key = "clear_done_row") {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -163,23 +195,55 @@ fun QueueScreen(
                 }
             }
         } else {
-            if (history.size > 4) {
-                item(key = "library_search") {
-                    OutlinedTextField(
-                        value = libraryQuery,
-                        onValueChange = { libraryQuery = it },
-                        placeholder = { Text(if (isAr) "ابحث في مكتبتك..." else "Search your library...", fontSize = 13.sp, color = colors.muted) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp)) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.surface,
-                            unfocusedContainerColor = colors.surface,
-                            focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.border
+            if (history.isNotEmpty()) {
+                item(key = "library_search_and_filters") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = libraryQuery,
+                            onValueChange = { libraryQuery = it },
+                            placeholder = { Text(if (isAr) "ابحث في مكتبتك..." else "Search your library...", fontSize = 13.sp, color = colors.muted) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp)) },
+                            trailingIcon = if (libraryQuery.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { libraryQuery = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = null, tint = colors.muted, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            } else null,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.surface,
+                                unfocusedContainerColor = colors.surface,
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.border
+                            )
                         )
-                    )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                0 to (if (isAr) "الكل" else "All"),
+                                1 to (if (isAr) "فيديو" else "Video"),
+                                2 to (if (isAr) "صوت" else "Audio"),
+                                3 to (if (isAr) "الاستوديو" else "Studio")
+                            ).forEach { (idx, label) ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = libraryFilter == idx,
+                                    onClick = { libraryFilter = idx },
+                                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = colors.accentSoft,
+                                        selectedLabelColor = colors.accent,
+                                        containerColor = colors.surface,
+                                        labelColor = colors.text2
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
