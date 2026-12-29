@@ -27,7 +27,6 @@ class NazzelApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        com.itsmhmod.nazzel.engine.DiagnosticLogger.install(this)
         settingsRepository = SettingsRepository(this)
         engineManager = EngineManager(this)
         ytDlpService = YtDlpService(this, engineManager)

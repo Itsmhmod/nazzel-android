@@ -60,11 +60,9 @@ class EngineManager(private val appContext: Context) {
                             error = null
                         )
                     }
-                    DiagnosticLogger.logInfo("ENGINE", "Init OK: ytDlp=$ver, ffmpeg=${ffmpegOk && ffmpegBin != null}, ffprobe=${ffmpegOk && ffprobeBin != null}")
                 }
                 true
             } catch (e: Exception) {
-                DiagnosticLogger.logError("ENGINE", "Init failed", e)
                 _state.update {
                     it.copy(
                         initialized = false,
